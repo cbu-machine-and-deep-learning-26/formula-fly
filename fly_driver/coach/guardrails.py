@@ -288,7 +288,7 @@ def check_proposal(base: Mapping[str, Any], changes: Sequence[Mapping[str, Any]]
             problems.append("start_focus needs a share and the recipe's zones")
         elif any(not 0.0 <= float(low) < float(high) <= _LAP_M for low, high in zones):
             problems.append(f"every start_focus zone must be [from_m, to_m] inside 0-{_LAP_M} m")
-        elif not params.get("random_start"):
+        elif not (params.get("random_start") or params.get("relocate")):  # relocate: AC's
             problems.append("start_focus needs env.params.random_start: true")
         elif float(focus["share"]) == 0.0:
             params.pop("start_focus")

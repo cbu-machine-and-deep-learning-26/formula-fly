@@ -17,7 +17,9 @@ What differs from the practice track, because AC differs:
   episode starts where the last one ended. There is no fixed evaluation start. A training
   env can spread its starts with ``relocate``: the driving teacher drives a random distance
   on, the car is reset there, and the episode starts from rest. ``seed`` only draws that
-  distance.
+  distance. ``start_focus`` moves a share of the starts into zones of the track instead, as
+  on the practice track: ``scripts/ac_view_app`` puts the car there (CSP's
+  ``physics.setCarPosition``) and the reset stops it.
 - **Track position** is AC's own: progress along AC's spline (``NormalizedSplinePosition``
   times its length, ``0`` at the line), distance from AC's racing line for ``lateral_m``,
   and tyres off the surface for the track limit. ``off_track_fraction`` is
@@ -36,6 +38,7 @@ from __future__ import annotations
 import contextlib
 import logging
 import math
+import time
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -49,6 +52,7 @@ from fly_driver.envs.centerline import Centerline
 from fly_driver.envs.lap import LapTimer
 from fly_driver.envs.mujoco_match import MujocoMatch
 from fly_driver.envs.practice_track import ProgressReward, RewardFunction, _build_reward
+from fly_driver.envs.start_focus import StartFocus
 from fly_driver.interface import FRAME_RATE_HZ, FRAME_SHAPE, ControlVector, Frame, validate_frame
 
 if TYPE_CHECKING:
@@ -65,6 +69,10 @@ DEFAULT_CAR = "dallara_f317"
 RELOCATE_MAX_TICKS = 3000
 #: The same for ``options["start_m"]``, which can be a whole lap away (240 s).
 START_MAX_TICKS = 12000
+#: How long the view app gets to move the car to a ``start_focus`` start, in ticks (2 s).
+MOVE_MAX_TICKS = 100
+#: How near the car must end up to where it was sent, in metres.
+MOVE_TOLERANCE_M = 3.0
 
 
 @dataclass(frozen=True)
@@ -118,6 +126,13 @@ class AssettoCorsaTrack:
             AC. ``steer_lock_rad`` is then unused.
         driver_file: Where :meth:`show_driver` writes who is driving, for a display on the
             AC PC.
+        start_focus: Start a share of the episodes on the centreline in zones of it
+            (centreline arclengths, as on the practice track) instead of ``relocate``'s
+            distance on, as a :class:`~fly_driver.envs.start_focus.StartFocus` or a mapping
+            of its fields. A move that fails falls back to ``relocate``.
+            ``info["start_focused"]`` says which kind the episode's start was. Needs
+            ``relocate`` and ``move_file``.
+        move_file: Where a ``start_focus`` start asks ``scripts/ac_view_app`` to move the car.
     """
 
     def __init__(
@@ -138,6 +153,8 @@ class AssettoCorsaTrack:
         relocate: Mapping[str, float] | None = None,
         match_mujoco: bool = False,
         driver_file: str | Path | None = None,
+        start_focus: StartFocus | Mapping[str, Any] | None = None,
+        move_file: str | Path | None = None,
     ) -> None:
         if max_steps is not None and max_steps <= 0:
             raise ValueError(f"max_steps must be positive or None, got {max_steps}")
@@ -161,6 +178,12 @@ class AssettoCorsaTrack:
             self._relocate_teacher = self.driving_teacher(
                 fraction=float(relocate["speed_fraction"]), lookahead_s=0.6
             )
+        if isinstance(start_focus, Mapping):
+            start_focus = StartFocus(**start_focus)
+        if start_focus is not None and (self._relocate_m is None or move_file is None):
+            raise ValueError("start_focus needs relocate and move_file")
+        self._focus = start_focus
+        self._move_file = None if move_file is None else Path(move_file)
         self._rng = np.random.default_rng()
         self.car = car
         if isinstance(reward, Mapping):
@@ -245,9 +268,15 @@ class AssettoCorsaTrack:
         if seed is not None:
             self._rng = np.random.default_rng(seed)
         frame = self._reset_car()
+        focused = False
         if self._relocate_m is not None:
             self.show_driver("teacher_move")
-            frame = self._relocate(start_m)
+            moved = None
+            focus = self._focus
+            if focus is not None and start_m is None and self._rng.random() < focus.share:
+                moved = self._move_to_focus()
+            focused = moved is not None
+            frame = moved if moved is not None else self._relocate(start_m)
         self.show_driver("fly")
         self._frame = self._see(frame)
         telemetry = self.car.telemetry()
@@ -260,7 +289,7 @@ class AssettoCorsaTrack:
         self._slow_s = 0.0
         self._done = False
         info = self._info(telemetry, progress_m=0.0, missed=0, lap_time=None)
-        info.update(crashed=False, stalled=False, interrupted=False)
+        info.update(crashed=False, stalled=False, interrupted=False, start_focused=focused)
         return self._frame, info
 
     def step(self, action: object) -> tuple[Frame, float, bool, bool, dict[str, Any]]:
@@ -404,6 +433,24 @@ class AssettoCorsaTrack:
             )
         self.car.apply(ControlVector.neutral())
         return self._reset_car()
+
+    def _move_to_focus(self) -> Frame | None:
+        """Have the view app move the car to a random point of a ``start_focus`` zone, and
+        reset it there; ``None`` if the car did not get there in time."""
+        focus, centerline = cast(StartFocus, self._focus), cast(Centerline, self.centerline)
+        from_m, to_m = focus.zones[int(self._rng.integers(len(focus.zones)))]
+        (x, y), yaw = centerline.pose_at(float(self._rng.uniform(from_m, to_m)))
+        # The id is new to the app even after a restart; AC's ground axes are (x, z) = the
+        # env's (y, x), and telemetry swaps them back.
+        request = f"{time.time_ns()} {y:.3f} {x:.3f} {math.sin(yaw):.6f} {math.cos(yaw):.6f}"
+        cast(Path, self._move_file).write_text(request, encoding="utf-8")
+        for _ in range(MOVE_MAX_TICKS):
+            self.car.step()
+            telemetry = self.car.telemetry()
+            if math.hypot(telemetry.x_m - x, telemetry.y_m - y) < MOVE_TOLERANCE_M:
+                return self._reset_car()
+        logger.warning("the view app did not move the car to (%.0f, %.0f); relocating", x, y)
+        return None
 
     def render(self) -> Frame:
         """The last frame, copied."""

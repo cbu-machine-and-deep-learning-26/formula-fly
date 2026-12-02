@@ -248,15 +248,26 @@ training. The teacher trains in the vectorized loop, which runs AC's one env in 
 the env server from the same checkout as the trainer: the trainer refuses a server whose
 telemetry fields differ.
 
-**Starts.** AC cannot place the car, so `relocate` has the teacher drive a random distance
+**Starts.** AC's own calls cannot place the car, so `relocate` has the teacher drive a random distance
 before each training episode, and a second reset leaves the car at rest there. Without it (Nov
 30, 2026), the warm-started policy crashed 25-30 m after each reset, and nearly all of 206 drives over six
 updates were at one corner. Evaluations do not relocate.
 
-What does not carry over: focused starts need chosen starts, and the corner bonus needs corner
-events; the AC env has neither. The coach's guardrails refuse those knobs for an
-`assetto_corsa` recipe, and the teacher's too, so a review cannot turn the teacher on without
-`borders_csv`.
+**Focused starts.** CSP can: `scripts/ac_view_app` lets Lua apps move the car
+(`physics.setCarPosition`; its state line says `physics=true`). With `start_focus` and
+`move_file`, the env writes a place on the centreline to `logs\move.txt`, the app puts the car
+there, and the reset stops it. A move that does not arrive in 2 s falls back to `relocate`.
+Zones are centreline metres, like the practice track's; AC's lap distance is about 65 m less near
+Vale, and the reset leaves the car on AC's racing line about 30 m before the point asked for.
+The reason was Vale: over `ac_view` segments 0 and 1 (Dec 1, 2026), 1 of 61 drives that reached
+it got through, against 53% at Village and 44% at Copse, and every crash there was at
+5,344-5,360 m of AC's lap. A reset after a crash moved the car past the corner, so the next try
+came a lap of driving later. Moving the car there by the teacher instead would cost up to a lap
+of driving per start. As on the practice track, only uniform starts are scored.
+
+What does not carry over: the corner bonus needs corner events, which the AC env has not. The
+coach's guardrails refuse it for an `assetto_corsa` recipe, and the teacher's knobs too, so a
+review cannot turn the teacher on without `borders_csv`.
 
 ```powershell
 python scripts\coach_loop.py --config fly_driver\configs\train_flyvis_cx_ac_lap.yaml `

@@ -170,6 +170,54 @@ def test_relocate_that_leaves_the_road_still_gives_a_start(borders: Path) -> Non
     assert info["on_track"] and info["speed_mps"] == 0.0
 
 
+class MovedCircleCar(CircleCar):
+    """CircleCar that, like scripts/ac_view_app, goes where ``move_file`` says on its next tick."""
+
+    def __init__(self, move_file: Path) -> None:
+        super().__init__()
+        self.move_file, self.moved = move_file, None
+
+    def step(self) -> tuple[Frame, bool]:
+        if self.move_file.exists():
+            request, ac_x, ac_z, dx, dz = self.move_file.read_text().split()
+            if request != self.moved:
+                self.moved = request
+                self.x, self.y = float(ac_z), float(ac_x)  # AC's (x, z) is the env's (y, x)
+                self.yaw, self.speed = math.atan2(float(dx), float(dz)), 0.0
+        return super().step()
+
+
+def test_start_focus_moves_a_share_of_the_starts_into_its_zone(
+    borders: Path, tmp_path: Path
+) -> None:
+    move_file = tmp_path / "move.txt"
+    env = AssettoCorsaTrack(
+        MovedCircleCar(move_file),
+        borders_csv=borders,
+        relocate={"min_m": 5.0, "max_m": 10.0, "speed_fraction": 0.5},
+        start_focus={"share": 0.999, "zones": [[300.0, 320.0]]},
+        move_file=move_file,
+    )
+    for seed in range(3):
+        _, info = env.reset(seed=seed)
+        arclength, speed, lateral, heading = info["teacher_state"]
+        assert info["start_focused"] and 299.0 < arclength < 321.0
+        assert speed == 0.0 and abs(lateral) < 0.1 and abs(heading) < 0.01
+
+    # A view app that never moves the car: the start falls back to relocate's.
+    stuck = AssettoCorsaTrack(
+        CircleCar(),
+        borders_csv=borders,
+        relocate={"min_m": 5.0, "max_m": 10.0, "speed_fraction": 0.5},
+        start_focus={"share": 0.999, "zones": [[300.0, 320.0]]},
+        move_file=move_file,
+    )
+    _, info = stuck.reset(seed=0)
+    assert not info["start_focused"] and info["teacher_state"][0] < 20.0
+    with pytest.raises(ValueError, match="move_file"):
+        AssettoCorsaTrack(CircleCar(), start_focus={"share": 0.5, "zones": [[1.0, 2.0]]})
+
+
 def test_the_teacher_needs_the_track_borders() -> None:
     with pytest.raises(ValueError, match="borders_csv"):
         AssettoCorsaTrack(CircleCar()).driving_teacher(fraction=0.5, lookahead_s=0.6)

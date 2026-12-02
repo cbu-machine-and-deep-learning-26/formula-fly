@@ -213,6 +213,29 @@ end
 -- Reloading the app drops the strips by itself, but not the hidden meshes.
 ac.onRelease(hidePlain)
 
+-- The env's practice starts (fly_driver/envs/assetto_corsa.py, start_focus): it writes
+-- "id x z dx dz" to MOVE, a place on AC's ground and the way to face, and this puts the car there
+-- and writes the id to MOVED. The env then resets the car, which also stops it.
+local MOVE, MOVED = LOGS .. 'move.txt', LOGS .. 'moved.txt'
+local moved, moveError = nil, 'none'
+
+-- Runs in pcall, like updatePlain.
+local function moveCar(car)
+  if not io.fileExists(MOVE) then return end
+  local id, x, z, dx, dz = io.load(MOVE, ''):match('^(%S+) (%S+) (%S+) (%S+) (%S+)')
+  if not id or id == moved then return end
+  moved = id
+  x, z = tonumber(x), tonumber(z)
+  -- shortcut: the ground is looked for 20 m above the car down to 40 m below it, which assumes
+  -- no bridge over the place and a flat track (Silverstone); store heights with the env's places
+  -- for a hilly one.
+  local hit, y = vec3(), car.position.y
+  if physics.raycastTrack(vec3(x, y + 20, z), DOWN, 60, hit) >= 0 then y = hit.y end
+  physics.setCarPosition(0, vec3(x, y + 0.3, z), vec3(tonumber(dx), 0, tonumber(dz)))
+  physics.setCarVelocity(0, vec3())
+  io.save(MOVED, id)
+end
+
 -- Runs in pcall: an error here must not stop the camera.
 local function updatePlain(car, check)
   if check then
@@ -239,6 +262,9 @@ function script.update(dt)
     plainError = tostring(failure):gsub('%s+', '_')
     rows = nil  -- don't try again until PLAIN is removed and put back
   end
+
+  local movedOk, moveFailure = pcall(moveCar, car)
+  if not movedOk then moveError = tostring(moveFailure):gsub('%s+', '_') end
 
   untilCheck = untilCheck - dt
   if untilCheck <= 0 then
@@ -290,13 +316,15 @@ function script.update(dt)
       'active=%s corrections=%d fov=%.2f camera_mode=%s now(forward=%.3f up=%.3f side=%.3f '
         .. 'pitch=%.2f) target(forward=%.3f up=%.3f pitch=%.2f) pitch_error=%.2f max_drift=%.3f speed_kmh=%.1f '
         .. 'tc_mode=%s of %s abs_mode=%s of %s gear=%s '
-        .. 'plain=%s edges=%d missed=%d edge_missed=%d hidden=%d plain_error=%s time=%02d:%02d mult=%g',
+        .. 'plain=%s edges=%d missed=%d edge_missed=%d hidden=%d plain_error=%s time=%02d:%02d mult=%g '
+        .. 'physics=%s moved=%s move_error=%s',
       tostring(active), corrections, ac.getCameraFOV(), tostring(sim.cameraMode), forward, up,
       side, pitch, target and target.forward or 0, target and target.up or 0,
       target and target.pitch or 0, target and pitch - target.pitch or 99, drift,
       car.speedKmh, tostring(car.tractionControlMode), tostring(car.tractionControlModes),
       tostring(car.absMode), tostring(car.absModes), tostring(car.gear),
       tostring(strips ~= nil), strips and #rows or 0, missed, edgeMissed, #hidden, plainError,
-      sim.timeHours, sim.timeMinutes, sim.timeMultiplier))
+      sim.timeHours, sim.timeMinutes, sim.timeMultiplier, tostring(physics.allowed()),
+      tostring(moved), moveError))
   end
 end

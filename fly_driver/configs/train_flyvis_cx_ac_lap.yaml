@@ -2,8 +2,7 @@
 # (runs/lap_teacher_20261106 on the CBU lab 5090s: 137 laps in its last 50-minute segment).
 # v6's AC condition with the lap teacher's strategy: init_from, the policy's log-std ceiling,
 # the lap bonus, and the driving teacher on AC's own track (borders_csv). `relocate` stands in
-# for random_start. Left out: corner_bonus_m (the AC env reports no corner_complete) and
-# start_focus (AC cannot choose a start).
+# for random_start. Left out: corner_bonus_m (the AC env reports no corner_complete).
 # Every key maps to fly_driver.training.TrainConfig; unknown keys are an error.
 name: flyvis_cx_ac_lap
 output_dir: runs
@@ -58,6 +57,11 @@ env:
     borders_csv: C:/formula-fly-ac/assetto_corsa_gym/assetto_corsa_gym/AssettoCorsaConfigs/tracks/ks_silverstone-gp.csv
     match_mujoco: true  # what the MuJoCo camera sees, and pedals and steering that answer like its car
     driver_file: logs/driver.txt  # who is driving, for the AC PC's popup
+    # Half the drives start before Stowe and Vale (centreline metres; AC's lap distance is ~65 m
+    # less here). On Dec 1, 2026, 1 of 61 drives that reached Vale got through it, and each reset
+    # put the car past it. scripts/ac_view_app moves the car there.
+    start_focus: {share: 0.5, zones: [[4600.0, 5150.0]]}
+    move_file: logs/move.txt
     # The lap teacher's share. In AC a whole teacher drive filled the rollout and was a third of
     # the steps (Nov 30, 2026), so it hands the car back after 30 s.
     teacher_drive: {share: 0.04, max_steps: 1500}
