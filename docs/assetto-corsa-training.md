@@ -271,14 +271,16 @@ review cannot turn the teacher on without `borders_csv`.
 
 ```powershell
 python scripts\coach_loop.py --config fly_driver\configs\train_flyvis_cx_ac_lap.yaml `
-  --prefix ac_lap --hours 48 --first-segment-hours 3 --segment-hours 3 `
-  --num-envs 1 --steps-per-env 8192
+  --prefix ac_lap --hours 48 --first-segment-hours 4 --segment-hours 4 `
+  --num-envs 1 --steps-per-env 16384
 ```
 
 - **One env, long rollouts.** Every PPO update ends the AC episode it interrupts, so the
-  rollout caps a drive: 8192 steps (2.7 min) leaves room for a lap.
-- **3 h segments.** A segment is only scored, and reviewed, once it has 50 drives; at up to
-  2.7 min a drive, 50 fit in about 2.5 h.
+  rollout caps a drive. 8192 steps (2.7 min) covered only 5.0-5.6 km at the fly's 110-135 km/h
+  (Dec 2, 2026), short of a lap, so 16384 (5.5 min). The config's `start_on_crossing: false`
+  counts a lap after one track length from wherever the drive starts.
+- **4 h segments.** A segment is only scored, and reviewed, once it has 50 uniform-start drives
+  (half the drives start focused); longer drives need more than 3 h for that.
 - **Seed `runs/ac_lap/best/` first** with the lap teacher's `policy_best.pt` and
   `brain_best.pt` and a `best.json` whose `score` is 0. With the MuJoCo score (9,955 m), no AC
   window would ever beat it, and every segment would restart from the MuJoCo brain.

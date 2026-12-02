@@ -59,13 +59,21 @@ env:
     driver_file: logs/driver.txt  # who is driving, for the AC PC's popup
     # Half the drives start before Stowe and Vale (centreline metres; AC's lap distance is ~65 m
     # less here). On Dec 1, 2026, 1 of 61 drives that reached Vale got through it, and each reset
-    # put the car past it. scripts/ac_view_app moves the car there.
-    start_focus: {share: 0.5, zones: [[4600.0, 5150.0]]}
+    # put the car past it. scripts/ac_view_app moves the car there. By Dec 2 Vale failed 73% of
+    # arrivals and Copse (AC lap ~2,900 m, 239 -> 130 km/h) 21%, every other spot <= 4%; a zone
+    # is drawn uniformly, so Vale is listed twice for two thirds of these starts.
+    start_focus: {share: 0.5, zones: [[4600.0, 5150.0], [4600.0, 5150.0], [2300.0, 2700.0]]}
     move_file: logs/move.txt
+    # A lap is one track length from wherever the drive starts: from the line, a mid-lap start
+    # had to drive up to two laps' distance before one counted, more than a rollout holds.
+    start_on_crossing: false
     # The lap teacher's share. In AC a whole teacher drive filled the rollout and was a third of
     # the steps (Nov 30, 2026), so it hands the car back after 30 s.
     teacher_drive: {share: 0.04, max_steps: 1500}
     teacher_weights: {brake: 5.0}  # the lap teacher's
+    # One step more than 5 ticks (100 ms, the default) behind AC ended 61 of 376 uniform drives on
+    # Dec 2, 2026; hiccups of 6-25 ticks were 42 in 6 h, PPO updates always over 25.
+    max_missed_ticks: 25
     stall_speed_mps: 8.3  # v5's slow rule: under 30 km/h for stall_s ends the episode
     # 8 s, not MuJoCo's 3 s: AC launches are slower, and the warm-started policy needs time
     # to adapt to AC's frames before it finds enough throttle to launch the SF70H.
@@ -83,11 +91,12 @@ env:
 # The lap teacher's PPO and teacher settings (runs/lap_teacher_20261106/recipe.yaml): its first
 # teacher weights, 2.0 and 0.5, because AC's frames are new to this policy. The last MuJoCo
 # segments had halved them. Every PPO update is a real-time gap that ends the AC episode,
-# so the rollout caps a drive's length: 8192 steps (2.7 min) is long enough for a lap. Under
-# scripts/coach_loop.py, --num-envs 1 --steps-per-env 8192 sets the same.
+# so the rollout caps a drive's length. 8192 steps (2.7 min) covered 5.0-5.6 km at the fly's
+# 110-135 km/h (Dec 2, 2026), short of the 5,804 m lap, so 16384 (5.5 min); 64 minibatches keep
+# them 256 steps. Under scripts/coach_loop.py, --num-envs 1 --steps-per-env 16384 sets the same.
 ppo:
-  rollout_steps: 8192
-  minibatches: 32
+  rollout_steps: 16384
+  minibatches: 64
   epochs: 10
   learning_rate: 2.0e-5  # the lap teacher's
   anneal_learning_rate: true
@@ -125,5 +134,5 @@ logging:
     entity: null
     mode: online
     tags: []
-  # Every 10 updates (82k steps, ~27 min), as in the lap teacher. ~2.6 MB each.
-  checkpoint_every_updates: 10
+  # Every 5 updates (82k steps, ~27 min at 16384-step rollouts), as in the lap teacher. ~2.6 MB each.
+  checkpoint_every_updates: 5

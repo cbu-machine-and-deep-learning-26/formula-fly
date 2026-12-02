@@ -133,6 +133,9 @@ class AssettoCorsaTrack:
             ``info["start_focused"]`` says which kind the episode's start was. Needs
             ``relocate`` and ``move_file``.
         move_file: Where a ``start_focus`` start asks ``scripts/ac_view_app`` to move the car.
+        start_on_crossing: Time the first lap from the start line, as on an out lap.
+            ``False`` counts a lap after one track length of driving from the episode's
+            start, so a drive that starts mid-lap can finish one.
     """
 
     def __init__(
@@ -155,6 +158,7 @@ class AssettoCorsaTrack:
         driver_file: str | Path | None = None,
         start_focus: StartFocus | Mapping[str, Any] | None = None,
         move_file: str | Path | None = None,
+        start_on_crossing: bool = True,
     ) -> None:
         if max_steps is not None and max_steps <= 0:
             raise ValueError(f"max_steps must be positive or None, got {max_steps}")
@@ -184,6 +188,7 @@ class AssettoCorsaTrack:
             raise ValueError("start_focus needs relocate and move_file")
         self._focus = start_focus
         self._move_file = None if move_file is None else Path(move_file)
+        self._start_on_crossing = bool(start_on_crossing)
         self._rng = np.random.default_rng()
         self.car = car
         if isinstance(reward, Mapping):
@@ -281,7 +286,9 @@ class AssettoCorsaTrack:
         self._frame = self._see(frame)
         telemetry = self.car.telemetry()
         self._loop = _Loop(telemetry.track_length_m)
-        self._lap = LapTimer(cast(Centerline, self._loop))
+        self._lap = LapTimer(
+            cast(Centerline, self._loop), start_on_crossing=self._start_on_crossing
+        )
         self._lap.reset(telemetry.lap_dist_m, telemetry.time_s)
         self._previous = telemetry
         self._steps = 0

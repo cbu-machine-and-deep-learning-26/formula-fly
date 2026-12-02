@@ -103,6 +103,21 @@ def test_a_full_lap_is_detected_once_and_timed_from_the_first_crossing() -> None
     assert 600.0 / 26.0 < lap_time < 600.0 / 24.0
 
 
+def test_without_start_on_crossing_a_lap_is_one_track_length_from_a_mid_lap_start() -> None:
+    env, car = make_env(start_m=300.0, start_on_crossing=False)
+    env.reset()
+    driven = 0.0
+    for _ in range(5000):
+        throttle = 0.0 if car.speed_mps > 25.0 else 1.0
+        _, _, terminated, truncated, info = env.step(ControlVector(0.0, throttle, 0.0))
+        assert not (terminated or truncated)
+        driven += info["progress_m"]
+        if info["lap_complete"]:
+            break
+    assert info["lap_complete"] and info["reward_terms"]["lap_bonus"] > 0
+    assert driven == pytest.approx(600.0, abs=1.0)  # FakeAc's track, not the 300 m to the line
+
+
 def test_a_late_step_counts_its_missed_ticks_and_truncates_past_the_limit() -> None:
     car = FakeAc()  # real time
     env = AssettoCorsaTrack(car, max_missed_ticks=3)
