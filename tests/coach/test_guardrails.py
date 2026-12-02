@@ -82,3 +82,20 @@ def test_the_coach_moves_the_focus_share_but_not_the_zones(base: dict) -> None:
     base["env"]["params"]["start_focus"]["zones"] = [[620.0, 470.0]]
     backwards = check_proposal(base, [{"key": "env.params.start_focus.share", "value": 0.4}])
     assert not backwards.accepted
+
+
+def test_an_assetto_corsa_recipe_refuses_practice_track_knobs() -> None:
+    """GH-29: AC reports no corners and has no teacher; its slow window is ``stall_s``."""
+    ac_lap = V7A.with_name("train_flyvis_cx_ac_lap.yaml")
+    ac = yaml.safe_load(ac_lap.read_text(encoding="utf-8"))
+    for key, value in (
+        ("env.params.reward.corner_bonus_m", 120),
+        ("env.params.stall_seconds", 3.0),
+        ("env.params.track_limit", 0.15),
+        ("ppo.teacher_coef", 0.5),
+    ):
+        check = check_proposal(ac, [{"key": key, "value": value}])
+        assert not check.accepted
+        assert any("practice-track knob" in problem for problem in check.problems), key
+    lap_bonus = check_proposal(ac, [{"key": "env.params.reward.lap_bonus_m", "value": 800}])
+    assert lap_bonus.accepted, lap_bonus.problems

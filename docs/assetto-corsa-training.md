@@ -228,6 +228,203 @@ On the Mac the fake's ticks slip by tens of milliseconds because `time.sleep` ov
 there by about 44 ms, so the fake reports missed ticks that real AC would not. That is the
 counter working, not the protocol.
 
+## Coached training from the 5090 lap teacher
+
+The first MuJoCo driver that finishes laps (`runs/lap_teacher_20261106` on the CBU lab 5090s:
+60-70% of drives a lap, 2:38-2:43) moves to AC with the strategy it was trained with there:
+`scripts/coach_loop.py`, wall-clock segments that each warm-start from the best checkpoint so
+far, with Claude reviewing the reward between segments
+([reward-coach.md](reward-coach.md)). The condition is
+`fly_driver/configs/train_flyvis_cx_ac_lap.yaml`: v6's AC env, the lap teacher's reward, PPO
+settings and driving teacher, `init_from` its best.
+
+**The driving teacher on AC.** The env server sends the car's position and yaw, and
+`borders_csv` (AssettoCorsaGym's track CSV) gives the centreline midway between the edges. The
+teacher reads its arclength, lateral offset and heading error from those, never AC's
+`LapDist`: that runs along AC's racing line, 5,804 m against the centreline's 5,880 m. The CSV's axes are
+right-handed and AC's yaw is the heading in them (0.1 degrees off over 4,269 moving samples).
+`scripts/teacher_lap.py --config <AC config>` has the teacher drive AC alone: run it before
+training. The teacher trains in the vectorized loop, which runs AC's one env in process. Run
+the env server from the same checkout as the trainer: the trainer refuses a server whose
+telemetry fields differ.
+
+**Starts.** AC cannot place the car, so `relocate` has the teacher drive a random distance
+before each training episode, and a second reset leaves the car at rest there. Without it (Nov
+30, 2026), the warm-started policy crashed 25-30 m after each reset, and nearly all of 206 drives over six
+updates were at one corner. Evaluations do not relocate.
+
+What does not carry over: focused starts need chosen starts, and the corner bonus needs corner
+events; the AC env has neither. The coach's guardrails refuse those knobs for an
+`assetto_corsa` recipe, and the teacher's too, so a review cannot turn the teacher on without
+`borders_csv`.
+
+```powershell
+python scripts\coach_loop.py --config fly_driver\configs\train_flyvis_cx_ac_lap.yaml `
+  --prefix ac_lap --hours 48 --first-segment-hours 3 --segment-hours 3 `
+  --num-envs 1 --steps-per-env 8192
+```
+
+- **One env, long rollouts.** Every PPO update ends the AC episode it interrupts, so the
+  rollout caps a drive: 8192 steps (2.7 min) leaves room for a lap.
+- **3 h segments.** A segment is only scored, and reviewed, once it has 50 drives; at up to
+  2.7 min a drive, 50 fit in about 2.5 h.
+- **Seed `runs/ac_lap/best/` first** with the lap teacher's `policy_best.pt` and
+  `brain_best.pt` and a `best.json` whose `score` is 0. With the MuJoCo score (9,955 m), no AC
+  window would ever beat it, and every segment would restart from the MuJoCo brain.
+
+`scripts/evaluate.py --checkpoint` drives a checkpoint in AC when the `config.yaml` beside it
+is an AC condition: the baseline, the 5090 brain with no AC training, runs that way first.
+On csds-pc-2 the whole job (AC, env server, frame check, baseline, coach loop and a watchdog
+that restarts AC and the server) starts from `C:\Users\student\formula-fly-ac-lap\lab\start.ps1`
+once `student` is signed in at the PC; `lab\stop.ps1` stops it.
+
+## Matching AC to MuJoCo
+
+`env.params.match_mujoco: true` makes AC look and respond more like the practice track's car
+(`fly_driver/envs/mujoco_match.py`). All numbers are from Nov 30 and Dec 1, 2026, on csds-pc-2.
+
+**Camera.** `scripts/ac_view_app` (a CSP Lua app; copy it to `<AC>\apps\lua\fly_view`) moves AC's
+cockpit camera to the MuJoCo head camera's place: 1.85 m behind the front axle, 75 degrees, and
+level with the **ground** (AC's SF70H sits 1.0 degrees nose up on it). It is 0.926 m above the
+drawn track while driving, as MuJoCo's is, which is 1.016 m above AC's own road when parked (the
+track below is drawn 8 cm up, and the car sinks about 1 cm). It is corrected at rest, never saved,
+and AC's car model is hidden. It acts only while `logs\mujoco_view.on` exists, and
+`logs\view_state.txt` shows where the camera is. Do not use `ac.grabCamera`: that camera trails
+metres behind the car at speed, which a parked check does not show. AC also moves the cockpit
+camera with g-forces and bumps (`camera_manager.ini` `[SHAKE]`, 1.4 on this PC, up to 24 cm);
+MuJoCo's never moves, so `lab\start.ps1` sets those to 0 (AC must be closed: it rewrites the
+file when it exits). `max_drift` then stays at 0.000 over a lap.
+
+**Track.** While `logs\plain_track.on` exists, the same app draws MuJoCo's track on AC's own
+ground and hides AC's scenery and kerbs: a 1 m kerb along both edges, up to 100 m of grass beyond
+it, and MuJoCo's road checker (4 m cells, each half of the road out of step). The strips come from
+the teacher's border file (`fly_driver/envs/track_edges.py`; they never cover road):
+`python scripts\ac_view_edges.py <borders csv> logs\track_edges.csv`. AC's physics, track shape
+and grip are unchanged, no game file changes, and it goes when the flag does or the app reloads.
+**Say so wherever results or footage from it are shown.** `lab\start.ps1` refuses to train
+unless it is drawn. Why each part is needed:
+
+- Silverstone's run-off is the same asphalt as its road (one material), so the edge was often
+  missing from the picture, and buildings read as kerbs.
+- The checker is how the fly judges its speed. Without it, it braked on 2.6% of steps where the
+  teacher braked on 26.4%. Fading MuJoCo's own checker to 25% did the same there: braking when
+  too fast fell from 0.21 to 0.01, while steering hardly changed.
+
+**Capture.** AssettoCorsaGym's capture shrinks 640x480 to 96x96 with `cv2.INTER_LINEAR`, which
+samples a few pixels instead of averaging: thin kerbs became dashes and the far road flickered.
+`lab\start.ps1` swaps `INTER_AREA` into `apps\python\sensors_par\screen_capture.py` while AC is
+closed (kept as `.before-fly`, put back by `lab\stop.ps1 -AC`).
+
+**Image.** The env takes the middle square of the squeezed frame (no sidebar) and adds the MuJoCo
+sky, and the MuJoCo car's nose and front wheels at the angle MuJoCo's wheels would have now
+(`scripts/ac_match_car.py` renders 41 angles; the fly sees its own steering in MuJoCo). Each ground
+pixel is a mix of the drawn kerb, grass and road checker, unmixed by colour into MuJoCo's colours,
+and the far checker is faded row by row as MuJoCo's texture filtering fades it.
+
+**The 5090 brain, driving AC from the same 12 starts with no training**, as each change was added
+(Dec 1, 2026; drives capped at 1,000 m in the first two rows, 6,000 m after):
+
+| View | Mean | Median | Longest | Ends |
+|---|---|---|---|---|
+| AC's own track, one colour a pixel | 231 m | 226 m | 525 m | 11 crashes, 1 stall |
+| + kerb, grass, no scenery | 627 m | 625 m | cap | 4 caps, 8 crashes |
+| + whole-kerb colour, camera level with the ground | 670 m | 658 m | 1,463 m | 11 crashes, 1 stall |
+| + road checker | 1,844 m | 1,486 m | 4,161 m | 9 crashes, 3 stalls |
+| + no shake, area capture, far fade, camera height, turning wheels | 1,800 m | 1,489 m | 4,159 m | 12 crashes |
+
+With the checker it drove about 70 km/h on average and stalled at a hairpin; with everything it
+reached 135-170 km/h and crashed only at two corners (about 792 m and 5,345 m of AC's lap). Two
+drives of runs stopped early, in between, went 5,617 and 5,619 m of the 5,804 m lap. Steering
+direction changes above 100 km/h fell from 1.0/s (43 s) to 0.3/s (566 s). The fly still drives
+on AC's camera alone.
+
+Open-loop scores on recorded teacher laps (steering correlation, right way) are misleading for
+this: in MuJoCo the turning wheels show the teacher's steering, and the AC laps without them
+scored lower whatever else changed. Judge changes by driving.
+
+**Pedals.** At 49 km/h, 50% throttle gives 11.4 m/s2 in MuJoCo and 1.2 in AC, and `controls.ini` has
+brake `GAMMA=2.4`. `scripts/ac_calibrate.py sweep` measured AC; the env sends the AC pedal whose
+acceleration is nearest MuJoCo's at that speed. Below about 60 km/h AC's most is about half of
+MuJoCo's. There are few samples above 126 km/h, where the last row is held. The scripts that fitted
+`data/ac_mujoco_match.npz` from the sweep and the MuJoCo renders are not in the repo.
+
+**Steering.** With jitter on the command (18.3 direction changes a second), MuJoCo's wheels made
+6.5; AC's follow the command on the same tick. A four-tap filter fitted to MuJoCo's wheels makes
+8.6, for about 11 ms of delay. AC's image may already be about 50 ms late (a rough estimate), so
+keep the filter short. A speed-dependent scale (0.81-0.95) makes the car turn as much as MuJoCo's.
+MuJoCo's wheels also stick before their first large move, then follow small commands. That is
+not copied.
+
+**Assists.** MuJoCo has traction control and ABS. `lab\start.ps1` sets AC's to `TRACTION_CONTROL=2`
+and `ABS=2` (`1` gave the SF70H no traction control) and keeps the old file as
+`assists.ini.before-fly`; `lab\stop.ps1 -AC` puts it back.
+
+**Daylight.** AC's clock runs in real time (`TIME_MULT=1` in `race.ini`). The `ac_match` run started
+at about 13:25 in the game, and 6.3 hours later the game was pitch black (mean pixel 2.6 of 255,
+against 139 at the start). The teacher uses position, so it kept lapping while the fly drove blind.
+From the same checkpoint, the fly's first update averaged 122 m at about 16:25 in the game and 44 m
+at about 19:25. The matched view hid the dark: it draws its own sky and car, and the unlit ground
+comes out as plain road with no edges, as bright on average as by day. Check AC's own frame.
+`lab\start.ps1` now holds the clock at 10:48 (`SUN_ANGLE=-35`, `TIME_MULT=0`), about when the
+matched view was measured. It keeps the old file as `race.ini.before-fly`, which `lab\stop.ps1 -AC`
+puts back, and refuses to train unless `view_state.txt` ends with `time=10:4x mult=0`.
+
+**Driving, before any AC training.** The same brain drove each set-up from the same 12 starts, capped
+at 420 m. Mean distances were 218 m (AC's steering and pedals), 196 m (matched steering and pedals)
+and 161 m (matched steering, AC's pedals). Every paired 95% interval included zero, so no set-up
+clearly went farther. Matched steering and pedals had no stalls in 12 drives (3 and 4 for the
+others), reached 190 km/h, and made 1.0 steering direction change a second above 100 km/h. Compare
+set-ups only from the same starts: from different starts, AC's own controls averaged 319 m
+(near-identical ground paint), then 61 m.
+
+## Cloning the teacher
+
+Dec 1, 2026, on csds-pc-2: the 5090 lap-teacher brain copied the driving teacher's AC laps. **It
+drove less far than the brain it started from, so it is not a warm start.**
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File lab\start.ps1 -NoTrain   # AC, view and server, no job
+python scripts\bc_record_teacher.py data\teacher_laps --laps 10
+python scripts\bc_train.py --config fly_driver\configs\bc_flyvis_cx_ac_teacher.yaml
+python scripts\ac_compare.py base=weights\lap_teacher_20261106\policy_best.pt `
+    clone=runs\bc_ac_teacher\policy_final.pt --out logs\compare_clone.json
+```
+
+**Data.** Ten laps at 0.75 (83,564 frames, 62 launches, no crashes), with random steering pushes.
+The label is always the teacher's command. Half the laps stop and start again every 300-900 m, and
+the last lap is held out. Lag ended eight segments early, seven of them in one burst.
+
+**Training.** Refitting the normaliser put the untrained brain's held-out loss at 0.514, against
+0.171 with its own statistics, so this config keeps them. Epoch 29 of 30 was best, at 0.039.
+
+**Driving**, once each from the same 12 starts, capped at 1,000 m (starts matched within 3 m on 10,
+and 8 and 11 m apart on the others):
+
+| Driver | Mean | Median | Ends | Direction changes above 100 km/h |
+|---|---|---|---|---|
+| 5090 brain | 231 m | 226 m | 11 crashes, 1 stall | 1.0/s over 43 s |
+| Clone | 144 m | 64 m | 12 crashes | 0.4/s over 31 s |
+
+The clone went 87 m less a start (95% interval 8 to 181 m less). Seven of its drives crashed within
+75 m.
+
+**The held-out loss misled.** On the held-out lap, more than 10 s after a start, the clone's steering
+gain was 0.44 of the teacher's (5090 brain: 0.87) and it turned the right way on 84% of turning
+frames (94%). At 4-10 s the gain was 0.26 against 0.62. Its loss fell because its throttle and its
+average steering error improved, and squared error rewards small steering when the image is
+ambiguous. In the first second the teacher is past half lock on 95% of frames, so those labels
+weigh heavily. From 1 to 4 s the clone copies its nearly full throttle (the 5090 brain uses about
+a third at 2-4 s). These fit the early crashes but do not prove their cause. Compare steering gain
+and direction before trusting a loss.
+
+**Repeated frames.** 24% of AC's frames repeat the one before (MuJoCo: none). Each plugin tick
+signals a separate capture process and sends the telemetry at once, so the env can read the
+previous image (the likely cause; not measured). On a MuJoCo lap, adding repeats
+like that, or delaying every frame by 1-3 steps, moved the 5090 brain's open-loop steering
+correlation only from 0.86 to 0.85; on a recorded AC lap it is 0.51 (0.51 on an earlier lap without
+pushes too). So neither explains that gap. These tests are open-loop: a late image can still hurt a
+live drive.
+
 ## Behaviour cloning on human laps
 
 Pure online RL here is bounded by the wall clock, and the MuJoCo-trained driver does not

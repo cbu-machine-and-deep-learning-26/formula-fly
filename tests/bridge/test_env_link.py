@@ -18,6 +18,7 @@ from fly_driver.bridge.env_link import (
 )
 from fly_driver.bridge.fake_ac import FakeAc
 from fly_driver.bridge.fly_side import open_listener
+from fly_driver.bridge.wire import Telemetry
 from fly_driver.envs.assetto_corsa import AssettoCorsaTrack
 from fly_driver.interface import FRAME_RATE_HZ, FRAME_SHAPE, ControlVector
 
@@ -42,7 +43,7 @@ def server() -> Iterator[tuple[FakeAc, int]]:
 def test_reset_and_steps_round_trip_frames_and_telemetry(server) -> None:
     car, port = server
     remote = RemoteCar("127.0.0.1", port)
-    assert remote.hello == HELLO
+    assert remote.hello == {**HELLO, "telemetry": list(Telemetry._fields)}
     frame = remote.reset()
     assert frame.shape == FRAME_SHAPE and remote.telemetry().tick == 0
 

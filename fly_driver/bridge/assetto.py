@@ -211,6 +211,9 @@ class AssettoCorsaCar:
             speed_mps=float(state["speed"]),
             tyres_out=int(state["numberOfTyresOut"]),
             centre_on_track=not bool(state["out_of_track_calc"]),
+            x_m=float(state["world_position_x"]),
+            y_m=float(state["world_position_y"]),
+            yaw_rad=float(state["yaw"]),
         )
 
     def close(self) -> None:

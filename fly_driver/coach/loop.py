@@ -157,6 +157,11 @@ def _train_segment(config_path: Path, budget_s: float, log_file: Path) -> int | 
             return process.wait(timeout=budget_s)
         except subprocess.TimeoutExpired:
             pass
+        if os.name == "nt":
+            # Windows (the AC PCs) has no process groups to signal: end the trainer's tree.
+            subprocess.run(["taskkill", "/T", "/F", "/PID", str(process.pid)], capture_output=True)
+            process.wait(timeout=30.0)
+            return None
         for sig, wait_s in ((signal.SIGINT, _STOP_GRACE_S), (signal.SIGKILL, 10.0)):
             try:
                 os.killpg(process.pid, sig)

@@ -76,26 +76,28 @@ def serve(driver: Driver, listener: socket.socket) -> int:
 
 
 def load_trained_driver(checkpoint: Path, device: str = "cpu") -> Driver:
-    """Rebuild a frozen-eye :class:`~fly_driver.drivers.DirectDriveAgent` from a training run.
+    """Rebuild a frozen-eye eye → brain → policy driver from a training run (GH-61).
 
-    The eye is rebuilt from the config the trainer stored in the checkpoint, sized to
-    :data:`~fly_driver.interface.FRAME_SHAPE` at :data:`~fly_driver.interface.FRAME_RATE_HZ`.
-    Needs torch, and flyvis for the flyvis eye.
+    The eye and the brain are rebuilt from the config the trainer stored in the checkpoint,
+    sized to :data:`~fly_driver.interface.FRAME_SHAPE` at
+    :data:`~fly_driver.interface.FRAME_RATE_HZ`, by
+    :func:`~fly_driver.training.train.load_driver`. A run with a brain needs its brain weights
+    beside the checkpoint: ``policy_best.pt`` pairs with ``brain_best.pt``. Needs torch, and
+    flyvis for the flyvis eye.
 
     Raises:
         ValueError: If the run fine-tuned its eye; the bridge only loads frozen eyes.
+        FileNotFoundError: If the run had a brain and its weights are not beside the checkpoint.
     """
-    from fly_driver.drivers import DirectDriveAgent
     from fly_driver.policies.mlp_policy import MlpPolicy
     from fly_driver.training.config import TrainConfig
-    from fly_driver.training.train import build_eye
+    from fly_driver.training.train import load_driver
 
-    policy = MlpPolicy.load(checkpoint, device=device)
-    eye_config = TrainConfig.from_dict(policy.extra["config"]).eye
-    if not eye_config.frozen:
+    config = TrainConfig.from_dict(MlpPolicy.load(checkpoint).extra["config"])
+    if not config.eye.frozen:
         raise ValueError(f"{checkpoint} fine-tuned its eye; the bridge loads frozen eyes only")
     camera = SimpleNamespace(frame_shape=FRAME_SHAPE, frame_rate_hz=FRAME_RATE_HZ)
-    return DirectDriveAgent(build_eye(eye_config, camera), policy)
+    return load_driver(config, checkpoint, camera, device=device)
 
 
 class ConstantDriver:

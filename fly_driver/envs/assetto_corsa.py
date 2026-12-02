@@ -14,8 +14,10 @@ What differs from the practice track, because AC differs:
 
 - **Starts.** AC has no call that places the car at a chosen point. A reset puts the car
   back on the road where it stopped, at rest (CSP's ``ac.ext_resetCar()``), so the next
-  episode starts where the last one ended. ``seed`` is accepted and does nothing; there is
-  no ``random_start`` and no fixed evaluation start.
+  episode starts where the last one ended. There is no fixed evaluation start. A training
+  env can spread its starts with ``relocate``: the driving teacher drives a random distance
+  on, the car is reset there, and the episode starts from rest. ``seed`` only draws that
+  distance.
 - **Track position** is AC's own: progress along AC's spline (``NormalizedSplinePosition``
   times its length, ``0`` at the line), distance from AC's racing line for ``lateral_m``,
   and tyres off the surface for the track limit. ``off_track_fraction`` is
@@ -31,17 +33,26 @@ What differs from the practice track, because AC differs:
 
 from __future__ import annotations
 
+import contextlib
 import logging
+import math
 from collections.abc import Mapping
-from dataclasses import dataclass
-from typing import Any, cast
+from dataclasses import dataclass, replace
+from pathlib import Path
+from typing import TYPE_CHECKING, Any, cast
+
+import numpy as np
 
 from fly_driver.bridge.env_link import AcCar, RemoteCar
 from fly_driver.bridge.wire import DEFAULT_ENV_PORT, Telemetry
 from fly_driver.envs.centerline import Centerline
 from fly_driver.envs.lap import LapTimer
+from fly_driver.envs.mujoco_match import MujocoMatch
 from fly_driver.envs.practice_track import ProgressReward, RewardFunction, _build_reward
 from fly_driver.interface import FRAME_RATE_HZ, FRAME_SHAPE, ControlVector, Frame, validate_frame
+
+if TYPE_CHECKING:
+    from fly_driver.training.teacher import DrivingTeacher
 
 __all__ = ["DEFAULT_CAR", "DEFAULT_TRACK", "AssettoCorsaTrack"]
 
@@ -49,6 +60,11 @@ logger = logging.getLogger(__name__)
 
 DEFAULT_TRACK = "ks_silverstone-gp"
 DEFAULT_CAR = "dallara_f317"
+
+#: Longest drive to a new start, in ticks (60 s): a teacher that cannot get there gives up.
+RELOCATE_MAX_TICKS = 3000
+#: The same for ``options["start_m"]``, which can be a whole lap away (240 s).
+START_MAX_TICKS = 12000
 
 
 @dataclass(frozen=True)
@@ -90,6 +106,18 @@ class AssettoCorsaTrack:
             :class:`~fly_driver.envs.practice_track.ProgressReward`. A mapping builds one the
             way :class:`~fly_driver.envs.practice_track.PracticeTrack` does, so a run config's
             ``env.params.reward`` (e.g. ``{type: lap_time, ...}``) means the same in both.
+        borders_csv: AssettoCorsaGym's track CSV on this machine, for the driving teacher.
+            With it, every info carries ``teacher_state``.
+        steer_lock_rad: The road wheels' angle at ``steer=±1``, for the teacher's steering.
+            Defaults to the practice car's lock.
+        relocate: Training starts: ``{min_m, max_m, speed_fraction}``. Every reset has the
+            teacher, at ``speed_fraction`` of its speed profile, drive a distance drawn
+            from that range before the episode starts. Needs ``borders_csv``.
+        match_mujoco: Show the frames and answer the controls as the MuJoCo car does
+            (:mod:`~fly_driver.envs.mujoco_match`). Needs ``scripts/ac_view_app`` running in
+            AC. ``steer_lock_rad`` is then unused.
+        driver_file: Where :meth:`show_driver` writes who is driving, for a display on the
+            AC PC.
     """
 
     def __init__(
@@ -105,6 +133,11 @@ class AssettoCorsaTrack:
         stall_speed_mps: float = 1.0,
         max_missed_ticks: int | None = 5,
         reward: RewardFunction | Mapping[str, Any] | None = None,
+        borders_csv: str | Path | None = None,
+        steer_lock_rad: float | None = None,
+        relocate: Mapping[str, float] | None = None,
+        match_mujoco: bool = False,
+        driver_file: str | Path | None = None,
     ) -> None:
         if max_steps is not None and max_steps <= 0:
             raise ValueError(f"max_steps must be positive or None, got {max_steps}")
@@ -114,6 +147,21 @@ class AssettoCorsaTrack:
             raise ValueError(f"stall_s must be positive or None, got {stall_s}")
         if max_missed_ticks is not None and max_missed_ticks < 0:
             raise ValueError(f"max_missed_ticks must be >= 0 or None, got {max_missed_ticks}")
+        self.centerline = None if borders_csv is None else Centerline.from_borders(borders_csv)
+        self._match = MujocoMatch() if match_mujoco else None
+        # Matched controls already answer with the MuJoCo car's lock, the teacher's default.
+        self._steer_lock_rad = None if match_mujoco else steer_lock_rad
+        self._driver_file = None if driver_file is None else Path(driver_file)
+        self._relocate_m: tuple[float, float] | None = None
+        if relocate is not None:
+            low, high = float(relocate["min_m"]), float(relocate["max_m"])
+            if not 0.0 <= low <= high:
+                raise ValueError(f"relocate needs 0 <= min_m <= max_m, got {low}, {high}")
+            self._relocate_m = (low, high)
+            self._relocate_teacher = self.driving_teacher(
+                fraction=float(relocate["speed_fraction"]), lookahead_s=0.6
+            )
+        self._rng = np.random.default_rng()
         self.car = car
         if isinstance(reward, Mapping):
             reward = _build_reward(reward)
@@ -144,7 +192,7 @@ class AssettoCorsaTrack:
         """Connect to ``scripts/ac_env_server.py`` and check it serves what was asked.
 
         Raises:
-            ValueError: If the server's track, car, frame shape or rate differ.
+            ValueError: If the server's track, car, frame shape, rate or telemetry differ.
         """
         port = DEFAULT_ENV_PORT if port is None else port
         remote = RemoteCar(host, port)
@@ -154,6 +202,7 @@ class AssettoCorsaTrack:
             "car": car,
             "frame_shape": list(env.frame_shape),
             "frame_rate_hz": env.frame_rate_hz,
+            "telemetry": list(Telemetry._fields),
         }
         served = {key: remote.hello.get(key) for key in expected}
         if served != expected:
@@ -179,14 +228,28 @@ class AssettoCorsaTrack:
     def reset(
         self, *, seed: int | None = None, options: dict[str, Any] | None = None
     ) -> tuple[Frame, dict[str, Any]]:
-        """Reset the car on the road where it stopped; return the first frame and info.
+        """Reset the car on the road where it stopped, or ``relocate`` further on.
 
         Args:
-            seed: Accepted for the harness and ignored: AC cannot choose the start.
-            options: Unused.
+            seed: Seeds the ``relocate`` distance; AC cannot choose the start itself.
+            options: ``start_m`` has the teacher drive on to that lap distance (AC's own)
+                instead of a drawn one, so different drivers can share a start. Needs
+                ``relocate``.
+
+        Raises:
+            ValueError: If ``start_m`` is given without ``relocate``.
         """
-        del seed, options
-        self._frame = validate_frame(self.car.reset(), self.frame_shape)
+        start_m = (options or {}).get("start_m")
+        if start_m is not None and self._relocate_m is None:
+            raise ValueError("options.start_m needs env.params.relocate")
+        if seed is not None:
+            self._rng = np.random.default_rng(seed)
+        frame = self._reset_car()
+        if self._relocate_m is not None:
+            self.show_driver("teacher_move")
+            frame = self._relocate(start_m)
+        self.show_driver("fly")
+        self._frame = self._see(frame)
         telemetry = self.car.telemetry()
         self._loop = _Loop(telemetry.track_length_m)
         self._lap = LapTimer(cast(Centerline, self._loop))
@@ -209,9 +272,9 @@ class AssettoCorsaTrack:
         """
         if self._done:
             raise RuntimeError("call reset() before step(); the episode has ended")
-        self.car.apply(ControlVector.from_any(action))
+        self._apply(ControlVector.from_any(action), self._previous.speed_mps)
         frame, interrupted = self.car.step()
-        self._frame = validate_frame(frame, self.frame_shape)
+        self._frame = self._see(frame)
         telemetry = self.car.telemetry()
         previous, self._previous = self._previous, telemetry
         self._steps += 1
@@ -255,6 +318,93 @@ class AssettoCorsaTrack:
             )
         return self._frame, float(reward), terminated, truncated, info
 
+    def driving_teacher(self, *, fraction: float, lookahead_s: float) -> DrivingTeacher:
+        """The training-only driving teacher for AC's own track and steering lock."""
+        # Imported here: the bridge side imports this package without the training code.
+        from fly_driver.training.teacher import DrivingTeacher
+
+        if self.centerline is None:
+            raise ValueError("the driving teacher needs env.params.borders_csv")
+        teacher = DrivingTeacher.for_centerline(
+            self.centerline, fraction=fraction, lookahead_s=lookahead_s
+        )
+        if self._steer_lock_rad is None:
+            return teacher
+        return replace(teacher, max_steer_rad=float(self._steer_lock_rad))
+
+    def show_driver(self, driver: str) -> None:
+        """Write who is driving to ``driver_file``; a failed write never stops a drive.
+
+        :meth:`reset` writes ``teacher_move`` while it relocates, then ``fly``. The trainer
+        writes ``teacher`` for a drive the teacher makes and ``learning`` during an update.
+        """
+        if self._driver_file is not None:
+            with contextlib.suppress(OSError):
+                self._driver_file.write_text(driver, encoding="utf-8")
+
+    def _see(self, frame: Frame) -> Frame:
+        """The frame the driver gets, checked."""
+        frame = validate_frame(frame, self.frame_shape)
+        return frame if self._match is None else self._match.view(frame)
+
+    def _reset_car(self) -> Frame:
+        """Put the car back on the road at rest, with no steering left over."""
+        if self._match is not None:
+            self._match.reset()
+        return self.car.reset()
+
+    def _apply(self, control: ControlVector, speed_mps: float) -> None:
+        """Send the driver's control to AC."""
+        if self._match is not None:
+            control = self._match.controls(control, speed_mps)
+        self.car.apply(control)
+
+    def _teacher_state(self, telemetry: Telemetry) -> tuple[float, float, float, float]:
+        """``(arclength, speed, lateral, heading error)`` on the centreline, for the teacher.
+
+        Not ``lap_dist_m``: AC's spline is its racing line, 76 m shorter than the centreline.
+        """
+        centerline = cast(Centerline, self.centerline)
+        projection = centerline.project(telemetry.x_m, telemetry.y_m)
+        _, track_yaw = centerline.pose_at(projection.arclength)
+        heading = (telemetry.yaw_rad - track_yaw + math.pi) % (2.0 * math.pi) - math.pi
+        return projection.arclength, telemetry.speed_mps, projection.lateral, heading
+
+    def _relocate(self, start_m: float | None = None) -> Frame:
+        """Have the teacher drive to ``start_m``, or a random distance on, and reset there.
+
+        Going off the road or running out of time ends the drive early: the reset puts the
+        car back on the road wherever it got to.
+        """
+        telemetry = self.car.telemetry()
+        if start_m is None:
+            target_m = float(self._rng.uniform(*cast(tuple[float, float], self._relocate_m)))
+            max_ticks = RELOCATE_MAX_TICKS
+        else:
+            target_m = (float(start_m) - telemetry.lap_dist_m) % telemetry.track_length_m
+            max_ticks = START_MAX_TICKS
+        loop, driven_m = _Loop(telemetry.track_length_m), 0.0
+        for _ in range(max_ticks):
+            if driven_m >= target_m or telemetry.tyres_out > 2:
+                break
+            controls = self._relocate_teacher.targets(*self._teacher_state(telemetry))[0]
+            self._apply(ControlVector.clipped(*controls.tolist()), telemetry.speed_mps)
+            _, ended = self.car.step()
+            if ended:
+                break
+            previous, telemetry = telemetry, self.car.telemetry()
+            driven_m += loop.progress_delta(previous.lap_dist_m, telemetry.lap_dist_m)
+        if driven_m < target_m:
+            logger.warning(
+                "relocation stopped after %.0f of %.0f m at %.0f m, %d tyres out",
+                driven_m,
+                target_m,
+                telemetry.lap_dist_m,
+                telemetry.tyres_out,
+            )
+        self.car.apply(ControlVector.neutral())
+        return self._reset_car()
+
     def render(self) -> Frame:
         """The last frame, copied."""
         if self._frame is None:
@@ -276,7 +426,7 @@ class AssettoCorsaTrack:
     ) -> dict[str, Any]:
         """PracticeTrack's keys, as far as AC supplies them. ``lap_time`` is the completed
         lap's time and ``None`` otherwise, which is what the evaluation harness reads."""
-        return {
+        info = {
             "lap_complete": lap_time is not None,
             "lap_time": lap_time,
             "lap_time_raw": lap_time,
@@ -297,3 +447,6 @@ class AssettoCorsaTrack:
             "tyres_out": telemetry.tyres_out,
             "missed_ticks": missed,
         }
+        if self.centerline is not None:
+            info["teacher_state"] = self._teacher_state(telemetry)
+        return info

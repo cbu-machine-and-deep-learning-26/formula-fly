@@ -272,7 +272,8 @@ class PPOConfig:
         teacher_coef: Weight of the driving teacher's pedal loss
             (:mod:`fly_driver.training.teacher`): squared error between the policy's mean
             throttle and brake and the teacher's, on the states the policy visits. 0 turns it
-            off. Needs ``num_envs`` above 1.
+            off. Needs ``num_envs`` above 1, except on ``assetto_corsa``, which also needs
+            ``env.params.borders_csv``.
         teacher_steer_coef: Weight of the teacher's steering loss, the same for ``steer``.
         teacher_speed_fraction: Share of the physics speed profile the teacher aims for.
         teacher_lookahead_s: How far ahead, in seconds, the teacher reads the profile.
@@ -520,7 +521,7 @@ class TrainConfig:
                 f"ppo.rollout_steps={self.ppo.rollout_steps}; nothing would be learned"
             )
         object.__setattr__(self, "num_envs", _check_int("num_envs", self.num_envs, minimum=1))
-        if self.ppo.uses_teacher and self.num_envs < 2:
+        if self.ppo.uses_teacher and self.num_envs < 2 and self.env.type != "assetto_corsa":
             raise ValueError("the ppo teacher needs the vectorized trainer: set num_envs >= 2")
         if self.ppo.rollout_steps % self.num_envs != 0:
             raise ValueError(

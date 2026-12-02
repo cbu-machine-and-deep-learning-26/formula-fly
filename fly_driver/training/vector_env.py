@@ -63,6 +63,7 @@ INFO_KEYS = (
     "speed_mps",
     "lateral_m",
     "heading_error_rad",
+    "teacher_state",
 )
 
 

@@ -51,7 +51,7 @@ include = ["fly_driver*"]
 # The vendored Silverstone centerline ships with the package; without this the CSV is missing
 # from any non-editable install and the env fails at import time rather than at build time.
 [tool.setuptools.package-data]
-"fly_driver.envs" = ["data/*.csv", "data/*.md", "data/LICENSE*"]
+"fly_driver.envs" = ["data/*.csv", "data/*.npz", "data/*.md", "data/LICENSE*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

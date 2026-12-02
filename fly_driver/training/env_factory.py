@@ -47,7 +47,7 @@ ENV_BUILDERS: dict[str, Callable[[EnvConfig], Any]] = {
 
 assert set(ENV_BUILDERS) == set(KNOWN_ENV_TYPES)
 
-TRAINING_ONLY_ENV_PARAMS = frozenset({"random_start", "start_focus"})
+TRAINING_ONLY_ENV_PARAMS = frozenset({"random_start", "start_focus", "relocate"})
 #: Episode options the trainer reads and no env sees: ``teacher_drive`` (``{"share": s}``) has
 #: the trainer execute the driving teacher's controls for a share ``s`` of training episodes
 #: (:func:`~fly_driver.training.vector_train.run_vectorized`); ``teacher_weights``

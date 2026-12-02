@@ -39,6 +39,7 @@ checkpoints/
 weights/
 *.mp4
 *.npz
+!fly_driver/envs/data/*.npz
 !tests/data/**
 
 # Secrets and local env

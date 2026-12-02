@@ -22,7 +22,8 @@ the base checkpoint's exploration rather than a BC-shrunk one.
 is nothing to fit it to; PPO refits it in its first updates.
 
 **The normaliser** in front of the policy is refitted to the brain's outputs on the training
-laps, once, with the base brain. The MuJoCo statistics describe another world's features.
+laps, once, with the base brain. The MuJoCo statistics describe another world's features;
+``refit_normalizer: false`` keeps them, for frames matched to MuJoCo's.
 
 Writes ``<output_dir>/<name>/``: ``policy_final.pt`` and ``brain_final.pt`` (the epoch with
 the lowest held-out error), ``config.yaml`` (the base config with ``init_from`` cleared, so
@@ -83,6 +84,8 @@ class BcConfig:
         learning_rate: Adam's step size, for the brain and the actor.
         max_grad_norm: Gradient-norm clip per step.
         train_brain: Train the brain's synapses with the actor; off trains the actor only.
+        refit_normalizer: Refit the normaliser to the training laps. Off keeps the checkpoint's,
+            for frames that already look like the ones it was trained on.
         output_dir: Root for run directories.
         device: ``auto``, ``cpu``, ``cuda``, ...
         seed: Fixes initial shuffles and torch.
@@ -98,6 +101,7 @@ class BcConfig:
     learning_rate: float = 1e-4
     max_grad_norm: float = 0.5
     train_brain: bool = True
+    refit_normalizer: bool = True
     output_dir: str = "runs"
     device: str = "auto"
     seed: int = 0
@@ -293,7 +297,8 @@ def train_bc(config: BcConfig, *, overwrite: bool = False, log: Any = print) -> 
     generator = torch.Generator(device="cpu").manual_seed(config.seed)
 
     states, outputs = _unroll(brain, eye_features, data.segment_starts)
-    _refit_normalizer(policy, outputs[train_index])
+    if config.refit_normalizer:
+        _refit_normalizer(policy, outputs[train_index])
     held_loss, held_mae = _score(policy, outputs[held_index], actions[held_index])
     log(f"base checkpoint: held-out loss {held_loss:.4f}, MAE {np.round(held_mae, 3).tolist()}")
     best = held_loss
@@ -313,7 +318,11 @@ def train_bc(config: BcConfig, *, overwrite: bool = False, log: Any = print) -> 
         )
         writer.writerow([0, "", held_loss, "", "", "", *held_mae, True])
         for epoch in range(1, config.epochs + 1):
-            order = train_index[torch.randperm(len(train_index), generator=generator).to(device)]
+            # flyvis makes the GPU torch's default device; the generator stays on the CPU.
+            shuffled = torch.randperm(
+                len(train_index), generator=generator, device=generator.device
+            )
+            order = train_index[shuffled.to(device)]
             losses = []
             for batch in order.split(config.batch_size):
                 if config.train_brain:

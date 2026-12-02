@@ -138,6 +138,22 @@ KNOBS: dict[str, Knob] = {
     )
 }
 
+#: Knobs the coach may change only on the practice track (GH-29). The Assetto Corsa env reports
+#: no corners, has no chosen starts, names its slow window ``stall_s``, and counts
+#: ``track_limit`` in tyres out of four, so most of these would do nothing there or break the
+#: env. Its driving teacher needs ``borders_csv``, which the coach cannot set.
+PRACTICE_TRACK_KNOBS = frozenset(
+    {
+        "env.params.reward.corner_bonus_m",
+        "env.params.stall_seconds",
+        "env.params.track_limit",
+        "env.params.start_focus.share",
+        "ppo.teacher_coef",
+        "ppo.teacher_steer_coef",
+        "ppo.teacher_speed_fraction",
+    }
+)
+
 
 def max_crash_penalty_m(
     *,
@@ -231,10 +247,14 @@ def check_proposal(base: Mapping[str, Any], changes: Sequence[Mapping[str, Any]]
     """
     problems: list[str] = []
     flat: dict[str, float] = {}
+    env_type = _get_dotted(base, "env.type", "practice_track")
     for change in changes:
         key, value = change.get("key"), change.get("value")
         if key not in KNOBS:
             problems.append(f"{key!r} is not a knob the coach may change")
+            continue
+        if env_type == "assetto_corsa" and key in PRACTICE_TRACK_KNOBS:
+            problems.append(f"{key} is a practice-track knob; the Assetto Corsa env lacks it")
             continue
         if (
             isinstance(value, bool)
