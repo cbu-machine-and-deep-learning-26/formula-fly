@@ -77,7 +77,7 @@ local LIGHT = 0.4  -- share of AC's ambient and sunlight the strips take
 local DOWN, UP = vec3(0, -1, 0), vec3(0, 1, 0)
 
 local plain, rows, measured, firstRow, missed, edgeMissed = false, nil, 0, 1, 0, 0
-local strips, hidden, plainError = nil, {}, 'none'
+local strips, hidden, shadowless, plainError = nil, {}, {}, 'none'
 
 -- AC's own track coming back in stages (GH-29): PARTS holds words, read while PLAIN exists.
 -- "scenery" shows AC's trees, stands and buildings again; "hide:<pattern>" keeps the materials
@@ -218,6 +218,10 @@ local function showPlain()
       if mesh:isVisible() and keepsHidden(material) then
         mesh:setVisible(false)
         hidden[#hidden + 1] = mesh
+      elseif mesh:isVisible() then
+        -- MuJoCo's scenery casts no shadow on its road, and AC's stands darken the checker.
+        mesh:setShadows(false)
+        shadowless[#shadowless + 1] = mesh
       end
     end
   end
@@ -230,7 +234,8 @@ end
 local function hidePlain()
   if strips then strips:dispose() end
   for _, mesh in ipairs(hidden) do mesh:setVisible(true) end
-  plain, rows, measured, strips, hidden = false, nil, 0, nil, {}
+  for _, mesh in ipairs(shadowless) do mesh:setShadows(true) end
+  plain, rows, measured, strips, hidden, shadowless = false, nil, 0, nil, {}, {}
 end
 
 -- Reloading the app drops the strips by itself, but not the hidden meshes.

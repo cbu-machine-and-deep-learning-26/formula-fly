@@ -124,8 +124,9 @@ class AssettoCorsaTrack:
         match_mujoco: Show the frames and answer the controls as the MuJoCo car does
             (:mod:`~fly_driver.envs.mujoco_match`). Needs ``scripts/ac_view_app`` running in
             AC. ``steer_lock_rad`` is then unused.
-        ac_sky: With ``match_mujoco``, keep AC's own sky, and what stands against it, in the
-            frame instead of MuJoCo's plain sky (:class:`~fly_driver.envs.mujoco_match.MujocoMatch`).
+        ac_sky: With ``match_mujoco``, how much of AC's own sky, and what stands against it,
+            shows through MuJoCo's plain sky, 0 to 1
+            (:class:`~fly_driver.envs.mujoco_match.MujocoMatch`).
         driver_file: Where :meth:`show_driver` writes who is driving, for a display on the
             AC PC.
         start_focus: Start a share of the episodes on the centreline in zones of it
@@ -161,7 +162,7 @@ class AssettoCorsaTrack:
         start_focus: StartFocus | Mapping[str, Any] | None = None,
         move_file: str | Path | None = None,
         start_on_crossing: bool = True,
-        ac_sky: bool = False,
+        ac_sky: float = 0.0,
     ) -> None:
         if max_steps is not None and max_steps <= 0:
             raise ValueError(f"max_steps must be positive or None, got {max_steps}")

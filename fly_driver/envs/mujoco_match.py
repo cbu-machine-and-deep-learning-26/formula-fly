@@ -108,13 +108,15 @@ class MujocoMatch:
 
     Args:
         path: The measured data.
-        ac_sky: Keep AC's own sky and what stands against it (trees, stands, buildings, once
-            ``scripts/ac_view_app`` shows them) instead of MuJoCo's plain sky: the first stage
-            back to AC's own picture.
+        ac_sky: How much of AC's own sky, and what stands against it (trees, stands, buildings,
+            once ``scripts/ac_view_app`` shows them), shows through MuJoCo's plain sky: 0 none,
+            1 all of it. The first stage back to AC's own picture, faded in.
     """
 
-    def __init__(self, path: Path = MATCH_DATA_PATH, *, ac_sky: bool = False) -> None:
-        self._ac_sky = ac_sky
+    def __init__(self, path: Path = MATCH_DATA_PATH, *, ac_sky: float = 0.0) -> None:
+        if not 0.0 <= ac_sky <= 1.0:
+            raise ValueError(f"ac_sky must be in [0, 1], got {ac_sky}")
+        self._ac_sky = float(ac_sky)
         self._steers = np.zeros(len(_STEER_TAPS))
         self._wheel = 0.0  # the MuJoCo wheels' angle now, as a share of lock
         with np.load(path) as data:
@@ -151,8 +153,8 @@ class MujocoMatch:
         if self._ac_sky:
             top = square[:sky]
             # AC's plain grass shows a row or two above MuJoCo's horizon, where MuJoCo has sky.
-            grass = (top @ _UNMIX)[..., 1:2] > 0.5
-            out[:sky] = np.where(grass, self._sky, np.clip(np.rint(top), 0, 255))
+            ac = np.where((top @ _UNMIX)[..., 1:2] > 0.5, self._sky, top)
+            out[:sky] = np.clip(np.rint(self._sky + self._ac_sky * (ac - self._sky)), 0, 255)
         else:
             out[:sky] = self._sky
         out[sky:] = _mujoco_ground(square[sky:])

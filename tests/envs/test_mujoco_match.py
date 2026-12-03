@@ -193,7 +193,7 @@ def test_ac_sky_keeps_acs_sky_and_what_stands_against_it(match: MujocoMatch) -> 
     frame[:30] = (120, 170, 230)  # AC's sky
     frame[30:47] = (30, 70, 25)  # a line of trees against it, whole rows so the squeeze keeps them
     frame[47] = GRASS  # AC's plain grass just above MuJoCo's horizon
-    seen = MujocoMatch(ac_sky=True).view(frame)
+    seen = MujocoMatch(ac_sky=1.0).view(frame)
     with np.load(MATCH_DATA_PATH) as data:
         car, mujoco_sky = data["car"][len(data["steer"]) // 2], data["sky"]
     sky = ~car[:47]
@@ -201,11 +201,16 @@ def test_ac_sky_keeps_acs_sky_and_what_stands_against_it(match: MujocoMatch) -> 
     assert (seen[47][~car[47]] == mujoco_sky[47]).all()
     assert np.array_equal(seen[48:], match.view(frame)[48:])  # the ground is matched as before
     assert not np.array_equal(match.view(frame)[:48], frame[:48])  # off by default
+    half = MujocoMatch(ac_sky=0.5).view(frame)[:47].astype(int)
+    expected = np.rint(mujoco_sky[:47, None] + 0.5 * (frame[:47].astype(int) - mujoco_sky[:47, None]))
+    assert np.abs(half[sky] - expected[sky]).max() <= 1  # faded in
+    with pytest.raises(ValueError, match="ac_sky must be in"):
+        MujocoMatch(ac_sky=1.5)
 
 
 def test_ac_sky_needs_the_match() -> None:
     with pytest.raises(ValueError, match="ac_sky needs match_mujoco"):
-        AssettoCorsaTrack(FakeAc(realtime=False, drift=0.0), ac_sky=True)
+        AssettoCorsaTrack(FakeAc(realtime=False, drift=0.0), ac_sky=0.5)
 
 
 def test_the_env_shows_the_matched_frame_and_sends_matched_controls(match: MujocoMatch) -> None:
