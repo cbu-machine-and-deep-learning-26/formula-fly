@@ -411,6 +411,33 @@ others), reached 190 km/h, and made 1.0 steering direction change a second above
 set-ups only from the same starts: from different starts, AC's own controls averaged 319 m
 (near-identical ground paint), then 61 m.
 
+## Filming the fly's laps
+
+The fly drives a simplified view, so its laps are filmed from AC's replay in AC's own graphics
+(docs/paper/main.tex, "Filming the fly's laps").
+
+1. Stop training. `scripts/ac_film_lap.py <policy> <start m> ...` drives the checkpoint (actions
+   sampled as in training: the mean action crashed within 40 s twice) until a lap, and saves
+   `logs/film/lap.npz` and `lap.json`.
+2. Close AC with the `fly_ac_stop` task. AC writes the session's replay to
+   `Documents\Assetto Corsa\replay\temp\`; copy it into `replay\` under a new name. AC keeps about
+   47 minutes of driving (`cfg\replay.ini` MAX_SIZE_MB=26), so do this soon after the lap.
+3. For 1080p, back up `cfg\video.ini` and `cfg\race.ini`, set WIDTH=1920 HEIGHT=1080 and, in
+   race.ini's `[REPLAY]`, `FILENAME=<name>.acreplay` and `ACTIVE=1`, remove `logs\mujoco_view.on`
+   and `logs\plain_track.on`, and start AC (task `fly_ac_lap_start`).
+4. Drive the replay through `logs\replay.txt`, one command per new id: `<id> scan` writes
+   `logs\replay_scan.csv`; `scripts/ac_find_replay_lap.py` finds the lap's frame; `<id> play <frame>`
+   plays from there in real time; `<id> cam <ac.CameraMode>` and `<id> drivable <n>` change camera.
+   Record AC's client area with ffmpeg gdigrab. The replay keeps the car hidden and inactive, as
+   it was while the fly drove; the app shows it again on each replayed frame.
+5. Put video.ini and race.ini back and run `lab\start.ps1`. Its view check needs the app's state
+   line to end with `move_error=...`, so keep new fields before `plain=`.
+
+Gotchas: AC's own seek leaves playback paused once the scan has reached the end, hence `play`.
+AC's instant-replay rewind counts 30 frames a second but records about 33.4, and records nothing
+while a replay plays. In PowerShell, write the command with `Set-Content -NoNewline -Path ...
+-Value ...`; the positional form silently wrote nothing.
+
 ## Cloning the teacher
 
 Dec 1, 2026, on csds-pc-2: the 5090 lap-teacher brain copied the driving teacher's AC laps. **It

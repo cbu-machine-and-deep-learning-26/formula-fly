@@ -1,0 +1,379 @@
+\documentclass[10pt]{article}
+
+% Layout and type: single column, in the style of NeurIPS and arXiv machine-learning papers.
+\usepackage[letterpaper, margin=1in]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{newtxtext, newtxmath}
+\usepackage{microtype}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{float}
+\usepackage{multirow}
+\usepackage{xcolor}
+\usepackage[font=small, labelfont=bf]{caption}
+\usepackage{subcaption}
+\usepackage{enumitem}
+\usepackage{algorithm}
+\usepackage{algpseudocode}
+\usepackage{tikz}
+\usetikzlibrary{positioning, arrows.meta, fit, backgrounds, calc}
+\usepackage[numbers, sort&compress]{natbib}
+\usepackage[colorlinks=true, linkcolor=blue!60!black, citecolor=blue!60!black, urlcolor=blue!60!black]{hyperref}
+
+\graphicspath{{figures/}}
+\setlist{itemsep=2pt, topsep=4pt}
+
+% Colours of the system diagram: frozen (grey), trained (violet), simulators (blue), training (orange).
+\definecolor{frozen}{HTML}{EEEEEE}
+\definecolor{frozenedge}{HTML}{8A8A8A}
+\definecolor{trained}{HTML}{E6E0FB}
+\definecolor{trainededge}{HTML}{6A4CE2}
+\definecolor{sim}{HTML}{DCEBFB}
+\definecolor{simedge}{HTML}{257DE0}
+\definecolor{train}{HTML}{FDE6DA}
+\definecolor{trainedge}{HTML}{F47230}
+
+\title{\textbf{A Fly Brain at the Wheel:\\ Transferring a Connectome-Constrained Visual Driver\\ from a MuJoCo Practice Track to Assetto Corsa}}
+\author{The Formula Fly Team\\[2pt]
+  \small CSCI 4220 Machine and Deep Learning, California Baptist University, Fall 2026}
+\date{Draft, December 3, 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+We build a software ``tethered fly'' that drives a Formula car from pixels alone. A $96\times96$ camera image passes through a frozen, connectome-constrained model of the fruit fly's optic lobe (flyvis), whose 5,768 T4/T5 motion-detector outputs feed a 4,096-neuron recurrent network shaped like the fly's central complex, and a small policy head outputs steering, throttle and brake. The driver is trained with Proximal Policy Optimization and a privileged driving teacher on a MuJoCo replica of Silverstone, where it completes 60--70\% of its drives. We then move it to Assetto Corsa, a commercial racing simulator that runs only in real time. Out of the box it leaves the track within 140\,m and never finishes a lap. Matching the camera, the controls and, above all, the look of the ground raises its average drive to 1.8\,km with no further training. Forty-three hours of online training in Assetto Corsa (4,774 drives) then produce the first laps once each training rollout is longer than a lap: 67 laps so far, the fastest in 2:54.3. Finally, we bring Assetto Corsa's own scenery back in stages. Shown at full strength, the trees and grandstands stop the fly within metres; faded in at 10\% the fly adapts within a night and laps more often per hour than it did on the plain track. We describe the system, every step of the transfer, what failed and why, and a replay-based method that films the fly's own laps in full broadcast graphics. The connectome comparison experiments planned for this project have not been run; we state the scope of our claims accordingly.
+\end{abstract}
+
+\begin{figure}[h]
+  \centering
+  \begin{subfigure}[b]{0.66\linewidth}
+    \includegraphics[width=\linewidth]{film_140.jpg}
+    \caption{The fly's lap, replayed in Assetto Corsa's full graphics.}
+  \end{subfigure}\hfill
+  \begin{subfigure}[b]{0.32\linewidth}
+    \includegraphics[width=\linewidth]{view_fly.png}
+    \caption{What the fly saw: a $96\times96$ frame.}
+  \end{subfigure}
+  \caption{\textbf{A fruit-fly visual system drives Silverstone.} (a) A TV-camera view of one of the fly's own laps (3:18.1 from a standing start), re-rendered from Assetto Corsa's replay of the drive. (b) A frame the fly drove on during the same training stage, captured live: Assetto Corsa's track redrawn in the colours of the MuJoCo practice track, with 10\% of the real sky and scenery and the practice car's nose and wheels drawn over it (Section~\ref{sec:matching}).}
+  \label{fig:teaser}
+\end{figure}
+
+\section{Introduction}
+
+A connectome is a wiring diagram: which neurons connect to which. The adult fruit fly's has been mapped in full \citep{dorkenwald2024flywire}, and models built on it now predict neural activity in the fly's visual system \citep{lappalainen2024flyvis} and sensorimotor behaviour from wiring alone \citep{shiu2024brain}. A physics model of the fly's body exists as well \citep{vaxenburg2025flybody}. None of these closes the loop: the visual model was never asked to act, the whole-brain model does not learn, and the body model uses a conventional visual encoder. In a tethered-fly experiment, a fixed fly steers a virtual world on a screen. Our project is a software version of that rig, with a race car in place of the screen.
+
+The interface is a single one throughout: a camera frame in, a control vector (steer, throttle, brake) out. The eye is the connectome-constrained flyvis optic lobe, frozen. A recurrent ``brain'' and a small policy head are trained with reinforcement learning. Training starts on a MuJoCo \citep{todorov2012mujoco} practice track built from Silverstone's centreline and ends in Assetto Corsa (AC), the racing simulator used by AssettoCorsaGym \citep{remonda2024acgym}, on its laser-scanned Silverstone. AC runs only in real time on a Windows PC, so every training step in it costs a fiftieth of a second of wall-clock time.
+
+This report covers the whole system and, in most detail, the transfer from MuJoCo to AC. Our contributions are:
+\begin{itemize}
+  \item A vision-only driver: frozen flyvis eye $\rightarrow$ 4,096-neuron central-complex-style rate network (130k trainable parameters) $\rightarrow$ $64\times64$ policy head, trained with PPO \citep{schulman2017ppo} and a privileged driving teacher. It laps the practice track in 60--70\% of its drives (Section~\ref{sec:system}).
+  \item A diagnosis and fix of the simulator gap (Section~\ref{sec:matching}). Paired live tests show that the look of the ground, not the controls or the camera, kept the MuJoCo-trained driver from driving in AC. Redrawing AC's track edges and road raised the mean drive from 231\,m to 1.8\,km with no training.
+  \item Online training in real time (Section~\ref{sec:results}): 43 hours of fly-in-the-loop driving, 4,774 drives, and the first full laps once each PPO rollout covered more than a lap.
+  \item A curriculum back to the simulator's own picture: scenery faded in over the matched sky. At 10\% the fly laps more often per hour than it did on the plain track.
+  \item A way to film the fly's own laps at 1080p from AC's replay, with broadcast cameras, aligned to the drive's telemetry.
+\end{itemize}
+The project's research questions also include comparing the connectome eye with matched control eyes, a lesion map of which neurons driving needs, and a check of the trained eye against neural recordings. Those experiments are not in this report (Section~\ref{sec:limits}).
+
+\section{Related work}
+
+\textbf{Connectome models.} FlyWire mapped 139,255 neurons and over 50 million synapses of the adult female fly brain \citep{dorkenwald2024flywire}. Flyvis \citep{lappalainen2024flyvis} trains only synapse strengths and time constants of a network wired like the optic lobe (about 45,000 neurons, 64 cell types, 721 hexagonal columns) and predicts recorded responses, including the direction selectivity of the T4 and T5 motion detectors. \citet{shiu2024brain} simulate the whole FlyWire brain with leaky integrate-and-fire neurons. The fly's heading is held by a ring attractor in the central complex \citep{seelig2015compass}, which our brain module imitates in shape. Flybody \citep{vaxenburg2025flybody} simulates the fly's body in MuJoCo.
+
+\textbf{Learning to race.} Gran Turismo Sophy beat champion human drivers with deep RL on privileged state \citep{wurman2022sophy}. AssettoCorsaGym \citep{remonda2024acgym} provides an AC interface, tracks, cars and 2.3 million steps of human laps; its baselines mostly use state features rather than pixels. End-to-end driving from pixels goes back to ALVINN \citep{pomerleau1989alvinn}.
+
+\textbf{Transfer and curricula.} Domain randomization trains on many renderings so the real one is just another sample \citep{tobin2017domain}. We do the reverse: we redraw the target simulator to look like the source, then bring its own look back in steps, a curriculum \citep{bengio2009curriculum} over appearance. Our teacher loss follows DAgger \citep{ross2011dagger}: the teacher labels the states the learner visits.
+
+\section{System}
+\label{sec:system}
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[
+    font=\footnotesize,
+    box/.style={draw, rounded corners=3pt, align=center, minimum height=1.25cm, inner sep=3pt, line width=0.6pt},
+    fz/.style={box, fill=frozen, draw=frozenedge},
+    tr/.style={box, fill=trained, draw=trainededge},
+    sm/.style={box, fill=sim, draw=simedge, minimum height=1.05cm},
+    tn/.style={box, fill=train, draw=trainedge, minimum height=0.85cm},
+    arr/.style={-{Stealth[length=2.2mm]}, line width=0.7pt},
+    lab/.style={font=\scriptsize, text=black!65, align=center}
+  ]
+  % The driver, left to right
+  \node[inner sep=0] (frame) at (0,0) {\includegraphics[width=1.45cm]{view_fly.png}};
+  \node[lab, above=1pt of frame] {$96\times96$, 50\,Hz};
+  \node[fz, minimum width=1.6cm] (hex) at (2.3,0) {Hexagonal\\resampler\\[1pt]\scriptsize 721 columns};
+  \node[fz, minimum width=2.45cm] (eye) at (4.85,0) {\textbf{flyvis optic lobe}\\[1pt]\scriptsize $\approx$45k neurons, 64 types\\\scriptsize connectome-wired, frozen};
+  \node[tr, minimum width=2.75cm] (brain) at (8.95,0) {\textbf{Central-complex brain}\\[1pt]\scriptsize 4,096 rate neurons\\\scriptsize compass, steering, descending};
+  \node[tr, minimum width=1.75cm] (head) at (11.85,0) {\textbf{Policy head}\\[1pt]\scriptsize MLP $64\times64$\\\scriptsize Gaussian};
+  \node[lab, align=left] (out) at (13.5,0) {steer\\throttle\\brake};
+  \draw[arr] (frame) -- (hex);
+  \draw[arr] (hex) -- (eye);
+  \draw[arr] (eye) -- node[lab, above=1pt] {T4/T5\\5,768} (brain);
+  \draw[arr] (brain) -- node[lab, above=1pt] {32} (head);
+  \draw[arr] (head) -- (out);
+
+  % Training signal, above the trained parts
+  \node[tn, minimum width=5.6cm] (ppo) at (10.4,1.75) {\textbf{PPO + driving teacher} \scriptsize(the teacher sees position and speed;\\\scriptsize the driver sees only pixels)};
+  \draw[arr, draw=trainedge, dashed] (ppo.south -| brain) -- (brain.north);
+  \draw[arr, draw=trainedge, dashed] (ppo.south -| head) -- (head.north);
+
+  % The car's world, one simulator at a time
+  \node[sm, minimum width=4.6cm] (mj) at (3.9,-2.55) {\textbf{MuJoCo practice track}\\[1pt]\scriptsize Silverstone centreline, SF70H model, 2\,ms physics};
+  \node[sm, minimum width=5.3cm] (ac) at (10.75,-2.55) {\textbf{Assetto Corsa, in real time}\\[1pt]\scriptsize laser-scanned Silverstone; view and controls\\\scriptsize matched to MuJoCo};
+  \draw[arr, draw=simedge, dashed] (mj.east) -- node[lab, above] {moved to} (ac.west);
+  \begin{scope}[on background layer]
+    \node[draw=simedge!60, fill=simedge!5, rounded corners=4pt, inner sep=5pt, fit=(mj) (ac)] (world) {};
+  \end{scope}
+  \draw[arr, draw=simedge] (out.south) -- (out.south |- world.north) node[lab, pos=0.5, right] {controls};
+  \draw[arr, draw=simedge] ($(world.north west)+(0.5,0)$) |- (0,-1.3) node[lab, pos=0.75, above] {camera} -- (frame.south);
+
+  % Key
+  \node[fz, minimum height=0.28cm, minimum width=0.45cm] (k1) at (3.6,-3.75) {};
+  \node[lab, right=2pt of k1] (k1t) {frozen};
+  \node[tr, minimum height=0.28cm, minimum width=0.45cm, right=0.35cm of k1t] (k2) {};
+  \node[lab, right=2pt of k2] (k2t) {trained};
+  \node[sm, minimum height=0.28cm, minimum width=0.45cm, right=0.35cm of k2t] (k3) {};
+  \node[lab, right=2pt of k3] (k3t) {simulator};
+  \node[tn, minimum height=0.28cm, minimum width=0.45cm, right=0.35cm of k3t] (k4) {};
+  \node[lab, right=2pt of k4] {training signal};
+\end{tikzpicture}
+\caption{\textbf{The driver and its two worlds.} A camera frame is resampled onto the fly's 721-column hexagonal retina and passed through the frozen flyvis optic lobe. Its T4/T5 motion-detector outputs drive a recurrent central-complex-style network whose 32 descending neurons feed a small actor-critic head. Only the brain and the head are trained (130k and about 13k parameters). The same driver runs in the MuJoCo practice track, where it was trained, and in Assetto Corsa, where it was moved and trained further in real time.}
+\label{fig:system}
+\end{figure}
+
+\subsection{Interface}
+Every component meets one contract: a $96\times96\times3$ uint8 frame at 50\,Hz in, and a control vector out, with steer in $[-1,1]$, throttle and brake in $[0,1]$. Frames are never resized silently, and actions out of range raise errors rather than being clipped. Each stage can be swapped for its simplest version, so no part of the project blocks another.
+
+\subsection{Eye: the flyvis optic lobe}
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=0.85\linewidth]{eye.png}
+  \caption{\textbf{The eye.} A practice-track camera frame (left), resampled onto 721 hexagonal columns of brightness (middle), and the T4/T5 motion response of the frozen flyvis network (right; hue is the preferred direction, brightness the strength). The driver reads the eight T4/T5 cell types at all 721 columns.}
+  \label{fig:eye}
+\end{figure}
+The frame is converted to luminance and resampled onto flyvis's 721-column hexagonal lattice (Figure~\ref{fig:eye}). We use the pretrained flyvis network \citep{lappalainen2024flyvis}, about 45,000 neurons in 64 cell types wired from FlyWire, frozen. It advances one Euler step per frame after a one-second grey warm-up at each reset. We read out the T4a--d and T5a--d motion detectors at every column, $8\times721=5{,}768$ features. A test that runs drifting gratings and moving edges through the resampler and the eye checks that each T4/T5 type prefers its known direction; it gates all downstream work. Fine-tuning the eye would need backpropagation through time and is a separate condition we have not run.
+
+\subsection{Brain: a central-complex-style rate network}
+The brain is a recurrent network of 4,096 leaky rate neurons with tanh outputs, advanced one Euler step per frame. Membrane time constants start at 50\,ms and are trained within 5--200\,ms. It has three populations: an 812-neuron compass ring, in which each cell excites its neighbours and inhibits the opposite cell, as in the fly's heading circuit \citep{seelig2015compass}; 3,252 steering neurons; and 32 descending neurons that the policy reads. Each neuron receives 16 eye inputs and 16 recurrent inputs through a fixed sparse mask. That gives 130,332 trainable parameters, about 310 times fewer than a dense network of the same width (40.4 million). \emph{The wiring is synthetic:} it follows the central complex's organisation but is not yet taken from FlyWire. Gradients are taken through one step only.
+
+\subsection{Policy head and training}
+A CleanRL-style \citep{huang2022cleanrl} actor-critic with two tanh hidden layers of 64 units reads the 32 descending outputs through a running normaliser and outputs the mean of a Gaussian over the three controls. Training uses PPO with clipped objective and generalized advantage estimation \citep{schulman2016gae} (hyperparameters in Appendix~\ref{app:hyper}). The reward is lap-time based: progress weighted by speed relative to a target pace, a cost for running past the kerbs, a fixed penalty of 18\,m for any early end, and a lap bonus.
+
+\textbf{Driving teacher.} Pure RL plateaued on the practice track (best 50-drive average 1.36\,km after 25 million steps, no laps; Vale corner passed 9 times in 6,210 arrivals). The run that first lapped added a privileged teacher: a Stanley controller \citep{hoffmann2007stanley} for steering and a physics speed profile for the pedals, reading the car's position, speed and heading, which the driver never sees. An auxiliary loss pulls the policy's mean action toward the teacher's on the states the policy visits \citep{ross2011dagger}, and the teacher drives a small share of drives itself. The driver still acts from pixels only. Trained on the lab's RTX 5090 GPUs, this ``lap teacher'' brain completes a lap in 60--70\% of its drives on the practice track, in 2:38--2:43, and a mean-action lap of 157.5\,s.
+
+\textbf{Coached segments.} Training runs in segments of a few hours (Algorithm~\ref{alg:coach}). Each segment starts from the best checkpoint so far. A segment's checkpoint replaces the best only if its best window of 50 consecutive random-start drives beats the record. This keeps a bad segment from erasing a good brain, at the cost of making the score a high-water mark over noisy windows.
+
+\begin{algorithm}[t]
+\caption{Coached PPO in a real-time simulator}
+\label{alg:coach}
+\begin{algorithmic}[1]
+\Require best checkpoint $\theta^\star$ with score $s^\star$; rollout length $T$; segment budget $H$ hours
+\For{segment $k = 0, 1, \dots$}
+  \State $\theta \gets \theta^\star$ \Comment{every segment warm-starts from the best}
+  \While{segment time $< H$}
+    \State Collect $T$ steps at 50\,Hz. Each drive starts after the teacher drives on 50--250\,m, or after a teleport to a corner zone (half of drives), and ends on a crash, a stall, the step limit, or the end of the rollout
+    \State Compute advantages with GAE; for $K$ epochs, minimise the PPO clip loss $+\ c_t \cdot$ teacher loss, stopping early at the target KL
+    \State Every 5 updates, save a checkpoint
+  \EndWhile
+  \State $w \gets$ best mean distance over 50 consecutive random-start fly drives in the segment
+  \If{$w > s^\star$} \State $\theta^\star, s^\star \gets$ checkpoint of that window, $w$ \EndIf
+\EndFor
+\end{algorithmic}
+\end{algorithm}
+
+\subsection{The MuJoCo practice track}
+The track surface sweeps Silverstone's centreline from the TUMFTM racetrack database \citep{tumftm2019racetrack} (1,178 points, 5.4--9.0\,m half-widths, 5,886.8\,m per lap) with kerbs, grass and a checkered road texture. The car is a rigid-body model of a Ferrari SF70H (728\,kg, 3.58\,m wheelbase) with traction control and ABS, stepped at 2\,ms. The fly's camera is fixed to the car 0.926\,m above the road and 1.85\,m behind the front axle, with a 75$^\circ$ vertical field of view; it sees the car's nose and front wheels (Figure~\ref{fig:views}a). Drives end after 15,000 steps (5 minutes), on leaving the track, or on stalling below 30\,km/h.
+
+\section{Moving the driver to Assetto Corsa}
+\label{sec:matching}
+
+\textbf{The bridge.} AC runs at 50 physics ticks per second in real time on an RTX 4090 PC. A plugin copies AC's 640$\times$480 window into shared memory, shrunk to $96\times96$, and sends telemetry each tick; the driver's controls reach AC through a virtual joystick. A Lua app inside AC (using the Custom Shaders Patch) places the camera, draws over the track, teleports the car for practice starts and, for filming, drives AC's replay. AC cannot pause, so the car keeps moving while PPO updates its weights; a training drive therefore ends at every update.
+
+\begin{figure}[t]
+  \centering
+  \begin{subfigure}[t]{0.19\linewidth}\includegraphics[width=\linewidth]{view_mujoco.png}\caption{MuJoCo, where the driver learned}\end{subfigure}\hfill
+  \begin{subfigure}[t]{0.19\linewidth}\includegraphics[width=\linewidth]{view_ac_own.png}\caption{AC's own look from the same camera}\end{subfigure}\hfill
+  \begin{subfigure}[t]{0.19\linewidth}\includegraphics[width=\linewidth]{view_ac_plain.png}\caption{AC with the plain track and its scenery}\end{subfigure}\hfill
+  \begin{subfigure}[t]{0.19\linewidth}\includegraphics[width=\linewidth]{view_capture.png}\caption{The $96\times96$ capture}\end{subfigure}\hfill
+  \begin{subfigure}[t]{0.19\linewidth}\includegraphics[width=\linewidth]{view_fly.png}\caption{After the match: the driver's input}\end{subfigure}
+  \caption{\textbf{Matching AC's picture to MuJoCo's.} In AC's own look (b) the road and the run-off share one asphalt texture, so the track edge the driver steers by is missing. The Lua app draws a 1\,m kerb, grass and a checkered road along AC's real track edges (c). The capture (d) is then redrawn in the practice track's colours, with MuJoCo's sky over the top half and the practice car's nose and turning wheels drawn over the bottom (e). From stage~1 on, a share of AC's real sky and scenery shows through (here 10\%). Panels b and c show the middle square of AC's window, which is the part the match uses.}
+  \label{fig:views}
+\end{figure}
+
+\textbf{Matching the camera.} AC's cockpit camera is moved to the practice camera's place (height, distance behind the front axle, pitch and a 75$^\circ$ field of view), corrected at rest until it is within millimetres, and AC's car model is hidden. Two lessons came from looking at the camera at speed rather than parked: a script-held camera trails metres behind the car, and AC's camera shake moved it by up to 24\,cm; both were removed. AC's in-game clock was also held fixed after one overnight run trained in the dark (Section~\ref{sec:limits}).
+
+\textbf{Matching the image} (Figure~\ref{fig:views}). The match takes the middle square of the squeezed capture. Below the horizon, each pixel is unmixed into road, grass and kerb by its tint against the app's pure overlay colours and repainted in the practice track's colours; the far rows of the checker are faded as MuJoCo's texture filtering fades them. Above the horizon, MuJoCo's empty sky is drawn. The practice car's nose and front wheels, pre-rendered at 41 steering angles, are drawn over the frame at the wheel angle the controls imply.
+
+\textbf{Matching the controls.} The same pedal input does very different things in the two simulators (at 49\,km/h, half throttle accelerates the MuJoCo car at 11.4\,m/s$^2$ and the AC car at 1.2). Measured tables map each MuJoCo pedal level to the AC pedal that gives the same acceleration at the current speed. MuJoCo's wheels also smooth the steering command and reach less of it at speed; a 4-tap filter and a speed-dependent scale of 0.81--0.95 reproduce that. Steering chatter above 100\,km/h fell from 1.0 to 0.3 direction changes per second.
+
+\textbf{Training in AC.} Before each drive the teacher drives the car on 50--250\,m from where it stopped, for varied starts. Half the drives start just before Vale or Copse, the corners that stopped most drives, by teleporting the car there through the Lua app. A lap counts once the car has driven one track length from its start.
+
+\textbf{Back to AC's own picture.} The plain track is a crutch, so we bring AC's real picture back in stages: (1) sky, trees and buildings; (2) clouds, barriers and fences; (3) AC's own grass and kerbs; (4) fading out the checker; (5) the raw picture. Stage~1 shows AC's scenery in the Lua app (with its shadows off so they do not darken the road) and blends it over MuJoCo's sky with share $\alpha$:
+\begin{equation}
+  y_{\text{sky}} = s_{\text{MuJoCo}} + \alpha\,\big(\tilde{x}_{\text{AC}} - s_{\text{MuJoCo}}\big),
+\end{equation}
+where $\tilde{x}_{\text{AC}}$ is AC's picture above the horizon with any grass-coloured pixels replaced by MuJoCo's sky (Figure~\ref{fig:fade}). A new stage starts from the previous best brain with its score reset, so the first window of the new stage can replace it.
+
+\begin{figure}[t]
+  \centering
+  \begin{subfigure}[t]{0.19\linewidth}\includegraphics[width=\linewidth]{fade_000.png}\caption{$\alpha=0$ (plain)}\end{subfigure}\hfill
+  \begin{subfigure}[t]{0.19\linewidth}\includegraphics[width=\linewidth]{fade_010.png}\caption{$\alpha=0.1$}\end{subfigure}\hfill
+  \begin{subfigure}[t]{0.19\linewidth}\includegraphics[width=\linewidth]{fade_025.png}\caption{$\alpha=0.25$}\end{subfigure}\hfill
+  \begin{subfigure}[t]{0.19\linewidth}\includegraphics[width=\linewidth]{fade_050.png}\caption{$\alpha=0.5$}\end{subfigure}\hfill
+  \begin{subfigure}[t]{0.19\linewidth}\includegraphics[width=\linewidth]{fade_100.png}\caption{$\alpha=1$ (AC's sky)}\end{subfigure}
+  \caption{\textbf{Fading AC's scenery in.} The same captured frame as the driver would see it at five values of the scenery share $\alpha$. The trees on the horizon are faint at 0.1 and plain at 1.}
+  \label{fig:fade}
+\end{figure}
+
+\textbf{Filming the fly's laps.} The fly drives the simplified view, which is not what a viewer wants to see. AC records a replay of every session, so we film the replay instead. After a lap the Lua app scans the replay buffer, reading the car's place on the track and its speed every 33 frames, and finds the lap's start from rest. AC is then reopened at $1920\times1080$ on the saved replay, the app plays the lap in real time by setting the replay frame itself (AC's own seek leaves playback paused), switches between chase, TV, cockpit and helicopter cameras, and keeps the car visible: the replay stores the car as hidden and inactive, as it was while the fly drove. The recording matches the drive's logged speed to within 5.9\,km/h on average (Figure~\ref{fig:film}).
+
+\section{Results}
+\label{sec:results}
+
+We answer four questions. All AC results use one driver (seed 0) and are measured on live drives in real time. Comparisons of set-ups without training use the same 12 starts spread evenly around the lap, so each start is a paired sample.
+
+\textbf{Q1: How does the MuJoCo-trained driver do in Assetto Corsa as it is?} Badly. Its first five drives in AC went 137\,m, then about 30\,m each, all leaving the track at the same corner, and it never completed a lap. Training it online in that state (phase A in Figure~\ref{fig:campaign}) did not help: mean drives of 24--28\,m.
+
+\textbf{Q2: What closes the gap?} Matching the controls and the camera, with MuJoCo's sky but AC's own track surface, gave 231\,m on average (median 226\,m) from the 12 paired starts; training in that state (phase B, 8.8 hours) left drives at about 140\,m. Table~\ref{tab:matching} then adds one change at a time. The large step was the ground. Drawing kerbs and grass along AC's real track edges, with no training, raised the mean from 231\,m to 627\,m: farther from all 12 starts, $+396$\,m on average (95\% interval 244 to 552\,m). Drawing the checkered road raised it to 1.84\,km. The checker works as the driver's speedometer: without it the driver braked on 2.6\% of steps against its teacher's 26.4\%, and fading MuJoCo's own checker to 25\% nearly removed braking there too. Open-loop scores pointed the same way but were weaker guides: the correlation of the driver's steering with the teacher's over a recorded AC lap rose from 0.50 to 0.71, against 0.86 in MuJoCo, and MuJoCo's score is itself inflated because its frames show the front wheels already turned by the teacher. Cloning the teacher on 10 recorded AC laps (83,564 frames) reached a held-out loss of 0.039 from 0.171, yet the clone drove 144\,m against the original brain's 231\,m and crashed from all 12 starts. It had learned to steer about half as hard as needed.
+
+\begin{table}[t]
+  \centering
+  \caption{\textbf{Closing the gap without training.} The same lap-teacher brain driven live from the same 12 starts in AC, adding one change at a time. Distances are means over the 12 drives; each drive is capped at 1\,km in the first three rows and 6\,km in the last three.}
+  \label{tab:matching}
+  \small
+  \begin{tabular}{lrrl}
+    \toprule
+    Set-up in Assetto Corsa & Mean drive & Longest & Notes \\
+    \midrule
+    Camera, controls and sky matched; AC's own track surface & 231\,m & -- & 0 laps \\
+    Clone of the teacher (behaviour cloning, 10 laps) & 144\,m & -- & 12 of 12 crashed \\
+    + kerbs and grass along the real track edges & 627\,m & -- & farther from 12 of 12 starts \\
+    + kerb colour, camera levelled & 670\,m & -- & no clear gain \\
+    + checkered road & 1,844\,m & 4,161\,m & 9 crashes at Vale \\
+    Final view (turning wheels, no shake, averaged capture) & \textbf{1,800\,m} & 4,159\,m & 0 stalls, 135--170\,km/h \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\textbf{Q3: Can online RL in real time reach full laps?} Yes, after one structural change. Figure~\ref{fig:campaign} shows every drive of the campaign and Table~\ref{tab:campaign} summarises each phase. In the final view (phase C) the driver started at 1.6\,km per drive and stayed there: Vale, a slow left-hander after a fast section, let 1 of 61 arrivals through. Practising there (phase D, half the drives teleported just before Vale or Copse) lifted Vale passes from 6 of 96 in the first segment to 16 of 70 in the third and the best window from 1,784 to 2,226\,m, then stalled. The cause was not the driver: 47\% of random-start drives in phase D were cut off by the end of a rollout. AC cannot pause during an update, so a rollout of 8,192 steps (164\,s) ended every drive before the 5.8\,km lap was done at the driver's average speed, and no lap could ever be counted. Doubling the rollout to 16,384 steps and counting a lap from any start (phase E) produced the first lap within two hours and 17 laps in 5.9 hours. The best window rose to 3,107\,m.
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\linewidth]{campaign.pdf}
+  \caption{\textbf{Forty-three hours of training in Assetto Corsa.} Top: distance of every random-start drive by the fly (grey, log scale) and the rolling median of 25 drives (blue). Bottom: laps per hour in each training segment. Phases: A, AC's own look; B, matched controls and a first image match; C, plain track with checkered road; D, practice starts at Vale and Copse; E, rollouts longer than a lap; F, AC's scenery faded in at 10\%; G, at 20\% (running). The step at C is the view change of Table~\ref{tab:matching}, without new training.}
+  \label{fig:campaign}
+\end{figure}
+
+\begin{table}[t]
+  \centering
+  \caption{\textbf{The training campaign in Assetto Corsa, by phase.} Hours are fly-in-the-loop driving at 50\,Hz in real time (PPO updates add wall-clock time on top). Distances are over random-start drives by the fly; laps and lap times over all of the fly's drives. Phase G was still running when this was written.}
+  \label{tab:campaign}
+  \small
+  \begin{tabular}{llrrrrrrr}
+    \toprule
+    & Phase & Segments & Hours & Fly drives & Mean & Median & Laps & Best lap \\
+    \midrule
+    A & AC's own look & 2 & 0.3 & 264 & 27\,m & 26\,m & 0 & -- \\
+    B & Matched controls, first image match & 7 & 8.8 & 2,532 & 139\,m & 86\,m & 0 & -- \\
+    C & Plain track and checkered road & 2 & 3.3 & 217 & 1,628\,m & 1,479\,m & 0 & -- \\
+    D & + practice starts at Vale and Copse & 7 & 14.0 & 1,003 & 1,958\,m & 1,623\,m & 0 & -- \\
+    E & + rollouts longer than a lap & 2 & 5.9 & 289 & \textbf{2,868\,m} & \textbf{2,354\,m} & 17 & 2:57.1 \\
+    F & + AC's scenery at 10\% & 3 & 10.7 & 434 & 2,402\,m & 1,335\,m & \textbf{50} & \textbf{2:54.3} \\
+    G & + AC's scenery at 20\% & 1 & 0.2 & 35 & 421\,m & 280\,m & 0 & -- \\
+    \midrule
+    & Total & 24 & 43.2 & 4,774 & & & 67 & \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+Most remaining failures happen at three corners (Figure~\ref{fig:crashes}, left): of 620 crashes from random starts in the plain-track phases, 218 were at Vale, 113 at Copse and 55 at The Loop, 62\% in all. The laps themselves are slow (Figure~\ref{fig:crashes}, right): a median of 3:07 and a best of 2:54.3, against 2:37.5 for the lap-teacher brain they started from, on the practice track. Many start from rest, and the driver rarely uses the car's top speed.
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\linewidth]{crashes_laps.pdf}
+  \caption{\textbf{Where the fly crashes, and how fast it laps.} Left: where random-start drives ended in a crash, in 50\,m bins of AC's lap distance, over the plain-track phases C--F. Right: every lap the fly completed in AC; black bars are medians. A lap counts from wherever the drive started, often from rest, so these are slower than flying laps. The dashed line is the mean-action lap of the lap-teacher brain they started from, on the MuJoCo practice track.}
+  \label{fig:crashes}
+\end{figure}
+
+\textbf{Q4: Can the driver return to AC's own picture?} Partly so far. Showing AC's sky and scenery in full ($\alpha=1$) stopped the fly almost at once (Table~\ref{tab:fade}): 36 of 53 drives ended by slowing to a stall, and the median drive was 5\,m. The same set-up with $\alpha=0$, in the same clear weather, drove normally, so it is the scenery and not the weather or the lighting. Trees and grandstands passing above the horizon, where the practice track's sky is empty, seem to make the driver brake. At $\alpha=0.25$ it still stalled within a few hundred metres. At $\alpha=0.1$ the stalls faded within one 4-hour segment, from 10 of 19 drives in updates 6--8 to 3 of 18 in updates 11--15. Over three segments at 10\% the fly completed 10, 18 and 22 laps, more per hour than on the plain track (Figure~\ref{fig:campaign}), and set the fastest lap of the campaign. Its best window (2,801\,m) is still below the plain track's 3,107\,m, and the comparison is confounded by more training time. Stage~1 is now continuing at $\alpha=0.2$.
+
+\begin{table}[t]
+  \centering
+  \caption{\textbf{How much scenery can the driver take?} First drives of the stage-1 brain (the plain-track best) at four scenery shares $\alpha$. The rows at 1, 0.25 and 0 are short tests; the 0.1 row is a full 4-hour training segment.}
+  \label{tab:fade}
+  \small
+  \begin{tabular}{rrrrrl}
+    \toprule
+    $\alpha$ & Drives & Mean & Median & Ended in a stall & Outcome \\
+    \midrule
+    1 & 53 & 22\,m & 5\,m & 36 & stopped within metres \\
+    0.25 & 28 & 228\,m & 136\,m & 17 & reached speed, then braked to a stop \\
+    0 & 8 & 1,341\,m & 696\,m & 0 & drove as on the plain track \\
+    0.1 & 154 & 2,251\,m & -- & 46 & stalls faded; 10 laps in the segment \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\textbf{Filming.} Figure~\ref{fig:film} shows stills from the 1080p film of one lap, driven by the best stage-1 brain. Two practical findings came out of making it. First, the filmed lap used actions sampled from the policy, as in training. The policy's mean action, normally used for evaluation, crashed within 40\,s on both of its two tries; two drives are too few to conclude more than that it is not a safe default here. Second, the film shows the lap the fly drove, every input its own, but not the picture it drove on: the panels of Figure~\ref{fig:teaser} show both.
+
+\begin{figure}[t]
+  \centering
+  \begin{subfigure}[t]{0.325\linewidth}\includegraphics[width=\linewidth]{film_25.jpg}\end{subfigure}\hfill
+  \begin{subfigure}[t]{0.325\linewidth}\includegraphics[width=\linewidth]{film_45.jpg}\end{subfigure}\hfill
+  \begin{subfigure}[t]{0.325\linewidth}\includegraphics[width=\linewidth]{film_62.jpg}\end{subfigure}\\[3pt]
+  \begin{subfigure}[t]{0.325\linewidth}\includegraphics[width=\linewidth]{film_100.jpg}\end{subfigure}\hfill
+  \begin{subfigure}[t]{0.325\linewidth}\includegraphics[width=\linewidth]{film_140.jpg}\end{subfigure}\hfill
+  \begin{subfigure}[t]{0.325\linewidth}\includegraphics[width=\linewidth]{film_205.jpg}\end{subfigure}
+  \caption{\textbf{The fly's lap from six cameras.} Stills from the 1080p film of a 3:18.1 lap by the stage-1 brain, re-rendered from Assetto Corsa's replay: TV cameras, the cockpit, the helicopter and the chase camera at the finish. Every steering and pedal input is the fly's; only the graphics are re-rendered.}
+  \label{fig:film}
+\end{figure}
+
+\section{Discussion and limitations}
+\label{sec:limits}
+
+\textbf{What the results do and do not show.} A driver whose eye is a frozen, connectome-constrained model of the fly's optic lobe can learn to lap a race track from pixels, and can be moved to a second, commercial simulator and keep learning there in real time. The results do not yet say whether the connectome helps: the comparison against matched control eyes (a small CNN, a random projection, and a degree-preserving shuffle of the flyvis wiring) is built but has not been run, and the brain's wiring is synthetic, so ``connectome-constrained'' applies to the eye only. The lesion map and the check of the trained eye against neural recordings are also future work.
+
+\textbf{Simplifications.} The driver sees a simplified Assetto Corsa: a plain track in MuJoCo's colours with 10--20\% of the real scenery. Stages 2--5 have not been attempted, and stage~3 (AC's own grass and kerbs) will need a new way to read the ground, since the match relies on the overlay's pure colours. All AC training used one seed and one PC; the best-window score has a standard deviation of about 200\,m between windows, so small differences between phases are within noise. Phases were changed one after another, not in controlled parallel runs, so later phases also had more training.
+
+\textbf{Lessons.} (1) Look at the agent's actual input, at speed. A run trained for hours in darkness because AC's clock ran in real time and the matched view hid it; a later bug painted MuJoCo's sky over everything above the horizon, so the fly had never seen AC's scenery at all. (2) Open-loop scores misled us twice: the clone with the lowest loss drove worst, and MuJoCo's steering score was inflated by the turned wheels in its own frames. Paired live starts were the reliable test. (3) In a simulator that cannot pause, the rollout length bounds the length of a drive; it must exceed the task. (4) The ground carries the cues the driver uses (edges to steer, the checker's motion to judge speed), and the sky must stay quiet until the driver has learned to ignore what moves in it.
+
+\section{Conclusion}
+We built a vision-only driver around a frozen model of the fruit fly's optic lobe, trained it to lap a MuJoCo replica of Silverstone, and moved it into Assetto Corsa, where it learned to complete laps in real time and is now learning to drive with the simulator's own scenery in view. The largest single gain came from making the target look like the source; the largest training gain came from letting a training drive last longer than a lap. The next steps are the rest of the appearance curriculum and the connectome comparisons that the project set out to make.
+
+\bibliographystyle{plainnat}
+\bibliography{refs}
+
+\appendix
+\section{Hyperparameters}
+\label{app:hyper}
+\begin{table}[H]
+  \centering
+  \caption{\textbf{PPO settings} for training in Assetto Corsa and, for comparison, the MuJoCo lab recipe.}
+  \small
+  \begin{tabular}{p{4.2cm}p{5.6cm}p{4.6cm}}
+    \toprule
+    & Assetto Corsa (real time) & MuJoCo lab recipe (rounds v4--v7) \\
+    \midrule
+    Rollout steps (environments) & 16,384 (1) & 2,048 per environment \\
+    Minibatches $\times$ epochs & 64 $\times$ 10 & 32 $\times$ 10 \\
+    Learning rate & $2\times10^{-5}$, annealed & $5\times10^{-5}$ \\
+    Discount $\gamma$, GAE $\lambda$ & 0.997, 0.98 & 0.997, 0.95 \\
+    Clip range, target KL & 0.2, 0.0075 & 0.2, 0.0075 \\
+    Entropy, value coefficient & 0.001, 0.5 & 0.005, 0.5 \\
+    Max gradient norm & 0.5 & 0.5 \\
+    Initial log std & $-1.2$ & 0.0 \\
+    Teacher loss weight (steering) & 2.0 (0.5) & -- \\
+    Reward & lap time: target 105\,s, crash $-18$\,m, lap bonus 500\,m, scale 0.01 & lap time \\
+    Episode limit & 15,000 steps; stall below 30\,km/h for 8\,s & 15,000 steps; stall for 3\,s \\
+    Missed-tick limit & 25 consecutive AC ticks & -- \\
+    Checkpoints & every 5 updates & -- \\
+    Segments & 4\,h, warm start from the best & -- \\
+    Seeds & 1 & 3 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\section{Reproducing this report}
+The code is in the project repository on branch \path{bug/GH-61-bridge-loads-brain}. The driver is in \path{fly_driver/}; the AC environment and the image and control match are \path{fly_driver/envs/assetto_corsa.py} and \path{fly_driver/envs/mujoco_match.py}; the AC Lua app is \path{scripts/ac_view_app/fly_view.lua}; the coached training loop is \path{scripts/coach_loop.py}; the AC set-up is documented in \path{docs/assetto-corsa-training.md}. Every AC drive behind Figures~\ref{fig:campaign} and~\ref{fig:crashes} and Tables~\ref{tab:campaign} and~\ref{tab:fade} is in \path{docs/paper/data/ac_drives.csv}; \path{docs/paper/make_figures.py} redraws the plots. Weights and run directories stay on the lab PCs.
+
+\end{document}
