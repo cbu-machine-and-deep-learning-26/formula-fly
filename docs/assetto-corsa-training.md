@@ -295,9 +295,13 @@ fly laps in the last. A new stage gets a new prefix whose `best/` is the last st
    `scenery hide:curb hide:groove hide:refl hide:shadow hide:tile hide:stone hide:barrier
    hide:fence hide:tyres hide:wall hide:serraglio hide:metal`: `scripts/ac_view_app` shows AC's
    scenery again but keeps its kerbs, road marks and trackside barriers hidden. The config's
-   `ac_sky: true` keeps AC's sky, and what stands against it, in the frame instead of MuJoCo's
-   plain sky, and `lab\start.ps1` sets AC's weather to `3_clear` so that sky is plain too. The
-   app lists every material it can hide in `logs/hidden_materials.txt`.
+   `ac_sky` fades AC's sky, and what stands against it, in over MuJoCo's plain sky, and
+   `lab\start.ps1` sets AC's weather to `3_clear` so that sky is plain too. Shown whole, the
+   scenery stopped the fly within metres (it brakes for the stands moving past above the
+   horizon, where MuJoCo's sky is empty); at 0.25 it stalled within ~200 m; at 0 in the same
+   weather it drove as before. It starts at 0.1 and goes up as the fly copes. The scenery it
+   shows casts no shadow, as in MuJoCo. The app lists every material it can hide in
+   `logs/hidden_materials.txt`.
 2. Clouds (the team's `4_mid_clear`), then the barriers and fences.
 3. AC's grass and kerbs.
 4. AC's road: the checker fades over several steps. Without it the fly stops braking.
