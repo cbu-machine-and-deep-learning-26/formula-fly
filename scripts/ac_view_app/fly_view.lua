@@ -264,6 +264,50 @@ local function moveCar(car)
   io.save(MOVED, id)
 end
 
+-- Filming: "id seconds" in REPLAY opens AC's instant replay that far back, "id off" closes it,
+-- "id cam N" sets ac.CameraMode N and "id drivable N" ac.DrivableCamera N. "id scan" opens the
+-- replay and writes every 33rd frame's place and speed to SCAN; "id seek N" moves to frame N.
+-- "id play N" plays from frame N in real time by moving the replay each frame (a seek after the
+-- scan stays paused), "id stop" stops it. Runs in pcall.
+local REPLAY = LOGS .. 'replay.txt'
+-- The replay keeps the car hidden (and inactive) as the fly drove it, so each replayed frame shows
+-- it again (Dec 3, 2026).
+local replayed, replayResult, replayCar = nil, 'none', nil
+local SCAN = LOGS .. 'replay_scan.csv'
+local scanAt, scanRows = nil, nil
+-- AC's replay frames a second at QUALITY LEVEL=3 ("~30Hz"), measured on Dec 3, 2026.
+local PLAY_RATE = 33.37
+local playFrom, playT = nil, 0
+
+local function replay()
+  if not io.fileExists(REPLAY) then return end
+  local id, what, value = io.load(REPLAY, ''):match('^(%S+) (%S+) ?(%S*)')
+  if not id or id == replayed then return end
+  replayed = id
+  if what == 'stop' then
+    playFrom = nil
+  elseif what == 'play' then
+    replayCar = ac.findNodes('carRoot:0')
+    scanAt, playFrom, playT = nil, tonumber(value), 0
+  elseif what == 'off' then
+    replayCar, playFrom = nil, nil
+    replayResult = tostring(ac.tryToToggleReplay(false))
+  elseif what == 'cam' then
+    ac.setCurrentCamera(tonumber(value))
+  elseif what == 'drivable' then
+    ac.setCurrentDrivableCamera(tonumber(value))
+  elseif what == 'scan' then
+    replayCar = ac.findNodes('carRoot:0')
+    if not ac.getSim().isReplayActive then replayResult = tostring(ac.tryToToggleReplay(true, 30)) end
+    scanAt, scanRows = 0, { 'frame,spline,speed_kmh' }
+  elseif what == 'seek' then
+    ac.setReplayPosition(tonumber(value), 0)
+  else
+    replayCar = ac.findNodes('carRoot:0')
+    replayResult = tostring(ac.tryToToggleReplay(true, tonumber(what)))
+  end
+end
+
 -- Runs in pcall: an error here must not stop the camera.
 local function updatePlain(car, check)
   if check then
@@ -295,6 +339,35 @@ function script.update(dt)
 
   local movedOk, moveFailure = pcall(moveCar, car)
   if not movedOk then moveError = tostring(moveFailure):gsub('%s+', '_') end
+
+  local replayOk, replayFailure = pcall(replay)
+  if not replayOk then replayResult = tostring(replayFailure):gsub('%s+', '_') end
+  if scanAt and sim.isReplayActive then
+    if scanAt > 0 then
+      scanRows[#scanRows + 1] = string.format('%d,%.5f,%.1f', sim.replayCurrentFrame,
+        car.splinePosition, car.speedKmh)
+    end
+    if scanAt >= sim.replayFrames then
+      io.save(SCAN, table.concat(scanRows, '\n'))
+      scanAt = nil
+    else
+      ac.setReplayPosition(scanAt, 0)
+      scanAt = scanAt + 33
+    end
+  end
+  if playFrom and sim.isReplayActive then
+    playT = playT + dt
+    local at = playFrom + playT * PLAY_RATE
+    if at >= sim.replayFrames - 1 then
+      playFrom = nil
+    else
+      ac.setReplayPosition(math.floor(at), at - math.floor(at))
+    end
+  end
+  if replayCar and sim.isReplayActive then
+    replayCar:setVisible(true)
+    ac.setCarActive(0, true)
+  end
 
   untilCheck = untilCheck - dt
   if untilCheck <= 0 then
@@ -345,7 +418,7 @@ function script.update(dt)
     io.save(STATE, string.format(
       'active=%s corrections=%d fov=%.2f camera_mode=%s now(forward=%.3f up=%.3f side=%.3f '
         .. 'pitch=%.2f) target(forward=%.3f up=%.3f pitch=%.2f) pitch_error=%.2f max_drift=%.3f speed_kmh=%.1f '
-        .. 'tc_mode=%s of %s abs_mode=%s of %s gear=%s '
+        .. 'tc_mode=%s of %s abs_mode=%s of %s gear=%s replay=%s frame=%d of %d replay_result=%s '
         .. 'plain=%s edges=%d missed=%d edge_missed=%d hidden=%d plain_error=%s time=%02d:%02d mult=%g '
         .. 'physics=%s moved=%s move_error=%s',
       tostring(active), corrections, ac.getCameraFOV(), tostring(sim.cameraMode), forward, up,
@@ -353,6 +426,7 @@ function script.update(dt)
       target and target.pitch or 0, target and pitch - target.pitch or 99, drift,
       car.speedKmh, tostring(car.tractionControlMode), tostring(car.tractionControlModes),
       tostring(car.absMode), tostring(car.absModes), tostring(car.gear),
+      tostring(sim.isReplayActive), sim.replayCurrentFrame, sim.replayFrames, replayResult,
       tostring(strips ~= nil), strips and #rows or 0, missed, edgeMissed, #hidden, plainError,
       sim.timeHours, sim.timeMinutes, sim.timeMultiplier, tostring(physics.allowed()),
       tostring(moved), moveError))

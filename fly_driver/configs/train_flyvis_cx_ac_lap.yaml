@@ -61,8 +61,9 @@ env:
     # track hid; logs/plain_parts.txt on the AC PC tells scripts/ac_view_app to show them. All of
     # it at once (1.0) and the fly drove 11 m a drive, at 0.25 it stalled within ~200 m, at 0 (the
     # same weather) it drove as before: the stands by the track move fast in the top half of its
-    # view, where MuJoCo's sky is empty. So it fades in from 0.1, raised as the fly copes.
-    ac_sky: 0.1
+    # view, where MuJoCo's sky is empty. So it fades in from 0.1, raised as the fly copes: at 0.1 it
+    # lapped 10, 18 and 22 times in 4 h segments (Dec 2-3, 2026).
+    ac_sky: 0.2
     driver_file: logs/driver.txt  # who is driving, for the AC PC's popup
     # Half the drives start before Stowe and Vale (centreline metres; AC's lap distance is ~65 m
     # less here). On Dec 1, 2026, 1 of 61 drives that reached Vale got through it, and each reset
