@@ -56,6 +56,10 @@ env:
     # makes AC's steering answer like that car's.
     borders_csv: C:/formula-fly-ac/assetto_corsa_gym/assetto_corsa_gym/AssettoCorsaConfigs/tracks/ks_silverstone-gp.csv
     match_mujoco: true  # what the MuJoCo camera sees, and pedals and steering that answer like its car
+    # Back to AC's own picture in stages, each once the fly laps in the last (Dec 2, 2026). Stage 1:
+    # AC's sky and the trees and buildings against it, which MuJoCo's frames have and the plain
+    # track hid; logs/plain_parts.txt on the AC PC tells scripts/ac_view_app to show them.
+    ac_sky: true
     driver_file: logs/driver.txt  # who is driving, for the AC PC's popup
     # Half the drives start before Stowe and Vale (centreline metres; AC's lap distance is ~65 m
     # less here). On Dec 1, 2026, 1 of 61 drives that reached Vale got through it, and each reset

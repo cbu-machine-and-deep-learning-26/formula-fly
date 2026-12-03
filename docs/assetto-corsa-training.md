@@ -285,6 +285,23 @@ python scripts\coach_loop.py --config fly_driver\configs\train_flyvis_cx_ac_lap.
   `brain_best.pt` and a `best.json` whose `score` is 0. With the MuJoCo score (9,955 m), no AC
   window would ever beat it, and every segment would restart from the MuJoCo brain.
 
+### Back to AC's own picture, in stages
+
+The fly learned on the plain view; AC's own picture comes back a stage at a time, each once the
+fly laps in the last. A new stage gets a new prefix whose `best/` is the last stage's with
+`score` 0, so its first window is kept even if it scores less than the old view did.
+
+1. **Trees and buildings** (`ac_trees`, Dec 2, 2026). `logs/plain_parts.txt` on the AC PC holds
+   `scenery hide:curb hide:groove hide:refl hide:shadow hide:tile hide:stone hide:barrier
+   hide:fence hide:tyres hide:wall hide:serraglio hide:metal`: `scripts/ac_view_app` shows AC's
+   scenery again but keeps its kerbs, road marks and trackside barriers hidden. The config's
+   `ac_sky: true` keeps AC's sky, and what stands against it, in the frame instead of MuJoCo's
+   plain sky, and `lab\start.ps1` sets AC's weather to `3_clear` so that sky is plain too. The
+   app lists every material it can hide in `logs/hidden_materials.txt`.
+2. Clouds (the team's `4_mid_clear`), then the barriers and fences.
+3. AC's grass and kerbs.
+4. AC's road: the checker fades over several steps. Without it the fly stops braking.
+
 `scripts/evaluate.py --checkpoint` drives a checkpoint in AC when the `config.yaml` beside it
 is an AC condition: the baseline, the 5090 brain with no AC training, runs that way first.
 On csds-pc-2 the whole job (AC, env server, frame check, baseline, coach loop and a watchdog

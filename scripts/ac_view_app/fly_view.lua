@@ -79,6 +79,23 @@ local DOWN, UP = vec3(0, -1, 0), vec3(0, 1, 0)
 local plain, rows, measured, firstRow, missed, edgeMissed = false, nil, 0, 1, 0, 0
 local strips, hidden, plainError = nil, {}, 'none'
 
+-- AC's own track coming back in stages (GH-29): PARTS holds words, read while PLAIN exists.
+-- "scenery" shows AC's trees, stands and buildings again; "hide:<pattern>" keeps the materials
+-- whose lower-case name matches the Lua pattern hidden even so (AC's kerbs and road marks stand
+-- above or show through the plain strips). No file is the whole plain track. Every material the
+-- plain track would hide is listed in MATERIALS, with its mesh count, to choose the patterns.
+local PARTS, MATERIALS = LOGS .. 'plain_parts.txt', LOGS .. 'hidden_materials.txt'
+local parts = ''
+
+local function keepsHidden(material)
+  if not parts:find('%f[%w]scenery%f[%W]') then return true end
+  local name = material:lower()
+  for pattern in parts:gmatch('hide:(%S+)') do
+    if name:find(pattern) then return true end
+  end
+  return false
+end
+
 local function loadRows(car)
   rows, measured, missed, edgeMissed, firstRow = {}, 0, 0, 0, 1
   local nearest = math.huge
@@ -192,16 +209,22 @@ local function showPlain()
     addCells('fly_dark_' .. first, DARK, 0, first, last)
     addCells('fly_light_' .. first, LIGHT_GREY, 1, first, last)
   end
-  local meshes = ac.findNodes('trackRoot:yes'):findMeshes('?')
+  local meshes, counts = ac.findNodes('trackRoot:yes'):findMeshes('?'), {}
   for i = 1, #meshes do
-    if not GROUND[meshes:materialName(i)] and not meshes:name(i):find('^fly_') then
+    local material = meshes:materialName(i)
+    if not GROUND[material] and not meshes:name(i):find('^fly_') then
+      counts[material] = (counts[material] or 0) + 1
       local mesh = meshes:at(i)
-      if mesh:isVisible() then
+      if mesh:isVisible() and keepsHidden(material) then
         mesh:setVisible(false)
         hidden[#hidden + 1] = mesh
       end
     end
   end
+  local lines = {}
+  for material, count in pairs(counts) do lines[#lines + 1] = material .. ',' .. count end
+  table.sort(lines)
+  io.save(MATERIALS, table.concat(lines, '\n'))
 end
 
 local function hidePlain()
@@ -239,7 +262,9 @@ end
 -- Runs in pcall: an error here must not stop the camera.
 local function updatePlain(car, check)
   if check then
-    local on = io.fileExists(PLAIN)
+    local on, wanted = io.fileExists(PLAIN), io.load(PARTS, '')
+    if plain and wanted ~= parts then hidePlain() end  -- rebuilt with the new parts below
+    parts = wanted
     if on and not plain then
       plain, plainError = true, 'none'
       loadRows(car)

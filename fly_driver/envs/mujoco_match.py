@@ -108,9 +108,13 @@ class MujocoMatch:
 
     Args:
         path: The measured data.
+        ac_sky: Keep AC's own sky and what stands against it (trees, stands, buildings, once
+            ``scripts/ac_view_app`` shows them) instead of MuJoCo's plain sky: the first stage
+            back to AC's own picture.
     """
 
-    def __init__(self, path: Path = MATCH_DATA_PATH) -> None:
+    def __init__(self, path: Path = MATCH_DATA_PATH, *, ac_sky: bool = False) -> None:
+        self._ac_sky = ac_sky
         self._steers = np.zeros(len(_STEER_TAPS))
         self._wheel = 0.0  # the MuJoCo wheels' angle now, as a share of lock
         with np.load(path) as data:
@@ -143,8 +147,15 @@ class MujocoMatch:
         square = pixels[:, self._left] * (1.0 - self._weight)
         square += pixels[:, self._left + 1] * self._weight
         out = np.empty(FRAME_SHAPE, dtype=np.uint8)
-        out[: len(self._sky)] = self._sky
-        out[len(self._sky) :] = _mujoco_ground(square[len(self._sky) :])
+        sky = len(self._sky)
+        if self._ac_sky:
+            top = square[:sky]
+            # AC's plain grass shows a row or two above MuJoCo's horizon, where MuJoCo has sky.
+            grass = (top @ _UNMIX)[..., 1:2] > 0.5
+            out[:sky] = np.where(grass, self._sky, np.clip(np.rint(top), 0, 255))
+        else:
+            out[:sky] = self._sky
+        out[sky:] = _mujoco_ground(square[sky:])
         mask, colours = self._cars[round((self._wheel + 1.0) / 2.0 * (len(self._cars) - 1))]
         out[mask] = colours
         return out
