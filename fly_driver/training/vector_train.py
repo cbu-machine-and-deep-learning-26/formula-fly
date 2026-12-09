@@ -309,8 +309,12 @@ def run_vectorized(
     last_record: UpdateRecord | None = None
 
     vector_env.set_training_steps(0)
-    reset_infos = vector_env.reset([draw_seed() for _ in range(num_envs)])
+    reset_seeds = [draw_seed() for _ in range(num_envs)]
+    reset_infos = vector_env.reset(reset_seeds)
     pending_seeds = [draw_seed() for _ in range(num_envs)]
+    # Every control each track sent this episode: a lap the policy completes is saved as its
+    # reset seed and these, which replay it exactly in a fresh env.
+    episode_actions: list[list[np.ndarray]] = [[] for _ in range(num_envs)]
     batch_eye.reset(list(range(num_envs)))
     if batch_brain is not None:
         batch_brain.reset(list(range(num_envs)))
@@ -338,6 +342,8 @@ def run_vectorized(
             controls.append(np.column_stack([actions[:, 1], actions[:, 2], np.abs(actions[:, 0])]))
             result = vector_env.step(actions, pending_seeds)
             env_steps += num_envs
+            for index in range(num_envs):
+                episode_actions[index].append(actions[index].astype(np.float32))
 
             stored_rewards = result.rewards.astype(np.float64).copy()
             ended = result.terminated | result.truncated
@@ -384,6 +390,10 @@ def run_vectorized(
                 )
                 loggers.log_episode(record)
                 finished.append(record)
+                if record.lap_complete and not record.teacher_driven:
+                    _save_lap(run_dir, record, reset_seeds[index], episode_actions[index])
+                episode_actions[index] = []
+                reset_seeds[index] = pending_seeds[index]  # the seed the env just reset with
                 episode_index += 1
                 reset_info = result.reset_infos[index] or {}
                 tallies[index] = _new_tally(_EpisodeTally, frame_rate_hz, reset_info)
@@ -496,3 +506,28 @@ def _new_tally(tally_class: Any, frame_rate_hz: float, info: dict[str, Any]) -> 
         None if start_m is None else float(start_m),
         bool(info.get("start_focused", False)),
     )
+
+
+def _save_lap(
+    run_dir: Path, record: TrainingEpisode, reset_seed: int, actions: list[np.ndarray]
+) -> Path:
+    """Save a lap the policy drove as ``laps/episode_<n>.npz``: everything a replay needs.
+
+    The env is deterministic given its reset seed and the controls, so resetting an env built
+    from the run's ``config.yaml`` with that seed and stepping these actions rebuilds the drive
+    exactly, on the same platform.
+    """
+    laps = run_dir / "laps"
+    laps.mkdir(exist_ok=True)
+    path = laps / f"episode_{record.episode:06d}.npz"
+    np.savez_compressed(
+        path,
+        reset_seed=np.int64(reset_seed),
+        actions=np.stack(actions).astype(np.float32),
+        episode=np.int64(record.episode),
+        update=np.int64(record.update),
+        lap_time_s=np.float64(record.lap_time_s if record.lap_time_s is not None else np.nan),
+        distance_m=np.float64(record.distance_m if record.distance_m is not None else np.nan),
+        start_m=np.float64(record.start_m if record.start_m is not None else np.nan),
+    )
+    return path

@@ -1,0 +1,13 @@
+[2026-11-05 09:11:04] network_view:122 Initialized network view at /lab/home/jrussell/formula-fly/.cache/flyvis/results/flow/0000/000
+[2026-11-05 09:11:04] logging_utils:23 epe not in /lab/home/jrussell/formula-fly/.cache/flyvis/results/flow/0000/000/validation, but 'loss' is. Falling back to 'loss'. You can rerun the ensemble validation to make appropriate recordings of the losses.
+[2026-11-05 09:11:09] network:222 Initialized network with NumberOfParams(free=734, fixed=2959) parameters.
+[2026-11-05 09:11:09] chkpt_utils:36 Recovered network state.
+num_envs   6:      986 env steps/s
+[2026-11-05 09:11:16] network_view:122 Initialized network view at /lab/home/jrussell/formula-fly/.cache/flyvis/results/flow/0000/000
+[2026-11-05 09:11:21] network:222 Initialized network with NumberOfParams(free=734, fixed=2959) parameters.
+[2026-11-05 09:11:21] chkpt_utils:36 Recovered network state.
+num_envs   8:     1025 env steps/s
+
+num_envs  steps/s  vs first
+       6      986     1.0x
+       8     1025     1.0x

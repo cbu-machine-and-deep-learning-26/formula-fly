@@ -162,3 +162,18 @@ def test_a_vectorised_run_with_a_brain_trains_and_saves_it(tmp_path: Path) -> No
     assert (result.run_dir / "brain_final.pt").exists()
     assert result.last_update is not None
     assert np.isfinite(result.last_update.policy_loss)
+
+
+def test_a_saved_lap_holds_its_reset_seed_and_every_action(tmp_path: Path) -> None:
+    from types import SimpleNamespace
+
+    from fly_driver.training.vector_train import _save_lap
+
+    record = SimpleNamespace(episode=7, update=3, lap_time_s=150.5, distance_m=5886.8, start_m=None)
+    actions = [np.array([0.1, 0.9, 0.0]), np.array([-0.2, 0.5, 0.3])]
+    path = _save_lap(tmp_path, record, 12345, actions)
+    saved = np.load(path)
+    assert path == tmp_path / "laps" / "episode_000007.npz"
+    assert int(saved["reset_seed"]) == 12345 and int(saved["update"]) == 3
+    np.testing.assert_allclose(saved["actions"], np.stack(actions), rtol=1e-6)
+    assert float(saved["lap_time_s"]) == 150.5 and np.isnan(saved["start_m"])
