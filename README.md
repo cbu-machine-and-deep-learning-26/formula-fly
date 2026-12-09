@@ -9,7 +9,7 @@
 <p align="center">
   <a href="#quick-start"><b>Quick start</b></a>
   &nbsp;·&nbsp;
-  <a href="#results-so-far">Results</a>
+  <a href="#results">Results</a>
   &nbsp;·&nbsp;
   <a href="#how-it-works">How it works</a>
   &nbsp;·&nbsp;
@@ -43,20 +43,36 @@ copied from a real fly help a network learn to drive, hurt it, or not matter, ag
 unconstrained networks of the same size? Everything is simulation. There is no hardware, no
 animal and no real car.
 
-## Results so far
+## Results
 
-> **Work in progress, as of Oct 24, 2026.** The fly has not completed a lap yet.
+> **Final, Dec 2026.** The full write-up is the technical report
+> ([docs/paper/main.pdf](docs/paper/main.pdf), with the lab-run report in [paper/](paper/)), and
+> the recorded talk is in [presentation/](presentation/).
 
-The current driver is round 7 ("v7a"): the frozen flyvis eye, a 4,096-neuron central-complex
-brain and a PPO policy head, rewarded for pace and paid a bonus for each corner it completes.
+The driver: a 96×96 camera frame through the frozen flyvis eye (5,768 T4/T5 motion features), a
+4,096-neuron recurrent network shaped like the central complex, and a small PPO policy head that
+outputs steering, throttle and brake. It sees pixels only.
 
-| Measure (MuJoCo practice track, Silverstone, lap = 5,887 m) | Round 7 |
+| Result | |
 |---|---|
-| Best single drive | about 4,400 m (about 75% of a lap) |
-| Top speed on that drive | about 130–140 km/h |
-| Best 50-drive average | 1,308 m |
-| Full laps | none yet |
-| Crashes at the four braking zones (Maggotts, Vale, Brooklands, Stowe) | 58% |
+| MuJoCo Silverstone (lap = 5,887 m), share of drives that finish a lap | 60–70% by the end of training |
+| MuJoCo lap with the action noise off | 157.5 s (the privileged teacher it learned from: about 152 s) |
+| Assetto Corsa, the MuJoCo brain unchanged | 231 m average drive, no laps |
+| Assetto Corsa with the track edges painted to match MuJoCo, no retraining | 1.8 km average drive |
+| Assetto Corsa after 43 hours of real-time training (4,774 drives) | 67 laps, fastest 2:54.3, typical 3:07 |
+| The connectome comparison (RQ1: CNN, random and shuffled-wiring eyes) | built, not run |
+
+What made the laps happen, in order: a training-only driving teacher (Stanley steering and a
+physics speed profile on the centreline), a cap on the policy's starting noise, warm starts from
+each segment's latest checkpoint, a lower learning rate, and, in Assetto Corsa, training rollouts
+longer than one lap. The scripts and logs from the lab runs are in [lab_logs/](lab_logs/). The
+trained checkpoints (3.9 GB) are not in git; [docs/training.md](docs/training.md) and the
+configs in [fly_driver/configs/](fly_driver/configs/) rebuild them.
+
+### How the reward got there (October)
+
+Before the teacher, the driver was trained on reward alone for seven rounds. Round 7 reached
+about 4,400 m (75% of a lap) at 130–140 km/h, with no full laps.
 
 Each round fixed a shortcut the previous reward left open. Paid for distance, the fly crawled.
 Charged for time, it stopped. Paid for pace with crash and stall penalties, it raced. Paid a
