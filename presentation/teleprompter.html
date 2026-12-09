@@ -1,0 +1,296 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Formula Fly — Teleprompter</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+@font-face{font-family:Outfit;src:url(media/fonts/outfit-latin.woff2) format("woff2");font-weight:100 900}
+:root{--bg:#050608;--ink:#f1f2f4;--ink2:#a9aeb6;--ink3:#5d636c;--line:rgba(255,255,255,.1);--red:#ff3b2f;--size:52px}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%;background:var(--bg);color:var(--ink);font-family:Outfit,-apple-system,"Helvetica Neue",Arial,sans-serif;overflow:hidden;-webkit-font-smoothing:antialiased}
+button,select{font:inherit;color:inherit}
+
+#stage{position:fixed;inset:0;overflow:hidden}
+#text{position:absolute;left:50%;width:min(1300px,88vw);transform:translateX(-50%);will-change:transform;padding-bottom:70vh}
+.seg{position:relative;padding-left:34px;margin-bottom:1.1em;transition:opacity .3s}
+.seg::before{content:"";position:absolute;left:0;top:.2em;bottom:.2em;width:5px;border-radius:3px;background:var(--c)}
+.seg.dim{opacity:.28}
+.seghead{font-size:18px;letter-spacing:.16em;text-transform:uppercase;color:var(--ink2);margin-bottom:.7em;display:flex;gap:16px;align-items:center}
+.seghead b{color:var(--c);font-weight:600}
+.seghead .vid{color:var(--ink3)}
+.para{font-size:var(--size);line-height:1.42;font-weight:400;margin-bottom:.55em;letter-spacing:-.005em}
+.cue{font-size:calc(var(--size)*.5);color:var(--ink3);font-style:italic;margin-bottom:.8em}
+.w{color:#d9dce0;cursor:pointer;border-radius:6px;transition:color .15s}
+.w.past{color:var(--ink3)}
+.w.now{color:#fff;background:rgba(255,255,255,.08);box-shadow:0 0 0 4px rgba(255,255,255,.08)}
+
+/* reading line */
+#marker{position:fixed;left:0;right:0;height:0;border-top:1px solid rgba(255,59,47,.35);pointer-events:none;z-index:4}
+#marker::before,#marker::after{content:"";position:absolute;top:-11px;border:11px solid transparent}
+#marker::before{left:14px;border-left-color:var(--red)}
+#marker::after{right:14px;border-right-color:var(--red)}
+.fadeTop,.fadeBot{position:fixed;left:0;right:0;pointer-events:none;z-index:3}
+.fadeTop{top:0;height:30vh;background:linear-gradient(var(--bg) 35%,transparent)}
+.fadeBot{bottom:0;height:30vh;background:linear-gradient(transparent,var(--bg) 62%)}
+
+/* HUD */
+#hud{position:fixed;top:0;left:0;right:0;z-index:10;display:flex;justify-content:space-between;align-items:center;padding:26px 36px}
+.who{display:flex;align-items:center;gap:18px}
+.who .dot{width:22px;height:22px;border-radius:50%;background:var(--c);box-shadow:0 0 18px var(--c)}
+.who .name{font-size:40px;font-weight:500;letter-spacing:-.02em}
+.who .meta{font-size:17px;color:var(--ink2);letter-spacing:.06em;margin-top:2px}
+.clock{text-align:center}
+.clock .big{font-size:56px;font-weight:300;font-variant-numeric:tabular-nums;letter-spacing:-.02em;line-height:1}
+.clock .lab{font-size:13px;letter-spacing:.18em;text-transform:uppercase;color:var(--ink2);margin-top:6px}
+.clock .big.warn{color:var(--red)}
+.total{text-align:right;font-variant-numeric:tabular-nums}
+.total .big{font-size:30px;font-weight:400}
+.total .lab{font-size:15px;color:var(--ink2);margin-top:4px}
+#next{position:fixed;top:118px;left:50%;transform:translateX(-50%);z-index:10;font-size:20px;color:var(--ink2);padding:10px 22px;border-radius:12px;background:rgba(20,22,26,.8);border:1px solid var(--line);opacity:0;transition:opacity .3s;white-space:nowrap}
+#next.on{opacity:1}
+#next b{color:var(--c)}
+#flash{position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);z-index:20;font-size:64px;font-weight:500;padding:26px 48px;border-radius:20px;background:var(--red);color:#fff;box-shadow:0 0 80px rgba(255,59,47,.6);opacity:0;transition:opacity .25s;pointer-events:none;white-space:nowrap}
+#flash.on{opacity:1}
+#count{position:fixed;inset:0;z-index:30;display:none;place-items:center;font-size:260px;font-weight:300;background:rgba(5,6,8,.75)}
+
+/* bottom bar */
+#bottom{position:fixed;left:0;right:0;bottom:0;z-index:10;padding:0 36px 22px}
+#bar{position:relative;display:flex;height:14px;border-radius:7px;overflow:hidden;cursor:pointer;gap:2px}
+#bar div{height:100%;background:var(--c);opacity:.35}
+#bar div.done{opacity:.9}
+#head{position:absolute;top:-6px;width:3px;height:26px;background:#fff;border-radius:2px;pointer-events:none;box-shadow:0 0 10px #fff}
+.ctrl{display:flex;justify-content:space-between;align-items:center;margin-top:14px;font-size:15px;color:var(--ink2);gap:20px}
+.ctrl kbd{font:inherit;color:var(--ink);padding:2px 8px;border-radius:6px;border:1px solid var(--line);background:rgba(255,255,255,.05)}
+.ctrl .set{display:flex;gap:14px;align-items:center}
+.ctrl input,.ctrl select{background:rgba(255,255,255,.06);border:1px solid var(--line);border-radius:8px;padding:6px 10px;color:var(--ink);font:inherit;width:auto}
+.ctrl input{width:86px;text-align:center}
+#paused{position:fixed;left:50%;bottom:92px;transform:translateX(-50%);z-index:10;font-size:18px;letter-spacing:.16em;text-transform:uppercase;color:var(--red)}
+</style>
+</head>
+<body>
+<div id="stage"><div id="text"></div></div>
+<div class="fadeTop"></div><div class="fadeBot"></div>
+<div id="marker"></div>
+
+<div id="hud">
+  <div class="who"><span class="dot"></span><div><div class="name" id="name"></div><div class="meta" id="meta"></div></div></div>
+  <div class="clock"><div class="big" id="segLeft">0:00</div><div class="lab">left on this slide</div></div>
+  <div class="total"><div class="big" id="elapsed">0:00 / 14:30</div><div class="lab" id="pace"></div></div>
+</div>
+<div id="next"></div>
+<div id="flash"></div>
+<div id="count"></div>
+<div id="paused">Paused · Space to start</div>
+
+<div id="bottom">
+  <div id="bar"><span id="head"></span></div>
+  <div class="ctrl">
+    <span><kbd>Space</kbd> play / pause &nbsp; <kbd>←</kbd><kbd>→</kbd> slide &nbsp; <kbd>↑</kbd><kbd>↓</kbd> ±15 s total &nbsp; <kbd>+</kbd><kbd>−</kbd> text size &nbsp; <kbd>R</kbd> restart &nbsp; <kbd>F</kbd> fullscreen &nbsp; click a word to jump</span>
+    <span class="set">Total <input id="target" value="14:30" title="Target length, m:ss"> Pause at slide change <input id="gap" value="1.0" title="Seconds"> s
+      <select id="focus"><option value="">Everyone</option></select></span>
+  </div>
+</div>
+
+<script id="data" type="application/json">{"segments": [{"num": 1, "title": "Formula Fly", "speaker": "Joey", "video": true, "paras": [{"cue": false, "text": "Hi, I'm Joey Russell. With Ryan, Elijah Tabor and Payton, this is Formula Fly, our final project for CSCI 4220.", "weights": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2]}, {"cue": false, "text": "We took a computer model of a fruit fly's eye, wired just like a real fly's brain, and taught it to drive a race car around Silverstone. It only gets what it sees. No map, no speedometer, just pixels. It finished 67 laps in Assetto Corsa, a racing game.", "weights": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]}, {"cue": false, "text": "Each of us will walk you through the part we built. Ryan did the eye, Elijah did the body, Payton built the practice track, and I did the training.", "weights": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]}]}, {"num": 2, "title": "Can a fly's eye drive?", "speaker": "Ryan", "video": false, "paras": [{"cue": false, "text": "I worked on the fly's vision. First, some background. A connectome is a wiring map of a brain. It shows which brain cells connect to which. It is not a trained model.", "weights": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]}, {"cue": false, "text": "In 2024, a project called FlyWire mapped the whole brain of an adult fruit fly, about 139,000 neurons. Another team built a model called flyvis from the part that handles vision, about 45,000 of those neurons. They showed that the wiring alone predicts how real fly neurons react to what they see. But that model only watched. It never had to control anything.", "weights": [1, 2, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 4, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]}, {"cue": false, "text": "So our question was simple. Can a vision system wired like a fly's learn to drive a race car from pixels? And does the fly's wiring help?", "weights": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]}]}, {"num": 3, "title": "Eye → Brain → Car", "speaker": "Elijah", "video": false, "paras": [{"cue": false, "text": "I'm Elijah, and I worked on the fly's body. Neuroscience labs use a setup called a tethered fly. A real fly is held in place, and it steers a virtual world on a screen. We built that setup in software.", "weights": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]}, {"cue": false, "text": "Here's how the pieces connect. A camera sits where the driver's head would be. Then our retina, 721 six-sided lenses. Then the fly's motion cells. Then a brain that we train. And then the car. The eye is frozen, so only the brain and a small output layer learn.", "weights": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 3, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]}, {"cue": false, "text": "One rule held it all together. A picture goes in, and steering, gas and brake come out. So we could swap any piece for a simpler one without breaking the rest.", "weights": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]}]}, {"num": 4, "title": "Demo 1: what the fly sees", "speaker": "Ryan", "video": true, "paras": [{"cue": false, "text": "Here's a real recorded run on our practice track.", "weights": [1, 1, 1, 1, 1, 1, 1, 1, 1]}, {"cue": false, "text": "Top left is everything the fly's eye gets: 721 brightness values. That's all the detail a fly sees. Next to it are the T4 and T5 cells, which detect motion. The color shows which way things are moving, and the brightness shows how strongly.", "weights": [1, 1, 1, 1, 1, 1, 1, 1, 3, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2, 1, 2, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]}, {"cue": false, "text": "There's no map and no speed readout anywhere here. At the bottom are the steering, gas and brake the fly sends, frame by frame. Watch a corner come up. The motion pattern shifts, and the steering follows. Everything the driver knows comes from that motion.", "weights": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]}]}, {"num": 5, "title": "Demo 2: a full lap in MuJoCo", "speaker": "Payton", "video": true, "paras": [{"cue": false, "text": "I'm Payton, and I built the practice track in MuJoCo, a physics simulator. This is a full lap at 4× speed. It takes 2:47, and it's driven from vision only.", "weights": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2, 1, 1, 1, 2, 1, 1, 1, 1, 1, 1]}, {"cue": false, "text": "The track follows the real shape of Silverstone, taken from a public racing database. We built it into a 3D world with curbs, grass and a checkered road.", "weights": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2, 1, 1, 1, 1, 1, 1, 1, 1]}, {"cue": false, "text": "By the end of training, 60 to 70% of the fly's drives finish a lap. With the randomness turned off, it laps in 157.5 seconds. That's about 5 seconds slower than the teacher it learned from, and the teacher could see everything.", "weights": [1, 1, 1, 1, 1, 1, 1, 2, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 5, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]}]}, {"num": 6, "title": "Demo 3: into Assetto Corsa", "speaker": "Payton", "video": true, "paras": [{"cue": false, "text": "Then we moved the same brain into Assetto Corsa, a real racing game with a laser-scanned Silverstone. And it failed.", "weights": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]}, {"cue": false, "text": "On the left is what the fly sees with the game's normal graphics. The road and the area beside it are the same gray. So the edges it learned to steer by just disappeared. It made it 231 meters on average and never finished a lap.", "weights": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 3, 1, 1, 1, 1, 1, 1, 1, 1]}, {"cue": false, "text": "On the right, a small add-on inside the game paints curbs, grass and the checkered road along the real track edges. Now it looks like my practice track. Same brain, no extra training, and it drives 1.8 kilometers, almost 8 times farther.", "weights": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 3, 1, 1, 1, 1, 1]}]}, {"num": 7, "title": "Demo 4: the lap", "speaker": "Joey", "video": true, "paras": [{"cue": false, "text": "And this is the result. A fly brain lapping Silverstone in Assetto Corsa, shown at 3× speed.", "weights": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2, 1]}, {"cue": false, "text": "The fly drove this lap live. We replayed it afterwards with full graphics so you can see it. Every steering and pedal input is the fly's. The small picture shows the simple view it was actually driving on.", "weights": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]}, {"cue": false, "text": "This lap is 3:18 from a standing start. Its fastest of 67 laps was 2:54.3.", "weights": [1, 1, 1, 2, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 4]}, {"cue": false, "text": "One honest detail. We filmed it with a little randomness in its actions, the way it drives during training. With the randomness off, it crashed within 40 seconds.", "weights": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]}, {"cue": true, "text": "(Let the lap run, or press → once you've made the point.)", "weights": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]}]}, {"num": 8, "title": "What we can claim", "speaker": "Elijah", "video": false, "paras": [{"cue": false, "text": "So what can we claim?", "weights": [1, 1, 1, 1, 1]}, {"cue": false, "text": "Yes, a frozen model of a fly's eye learned to lap a race track from pixels alone. And it moved to a second, real racing game and kept learning there, in real time.", "weights": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]}, {"cue": false, "text": "But it's slow. Its typical lap in Assetto Corsa is 3:07. It crashes at the same 3 corners. And real scenery stops it cold.", "weights": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 3, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]}, {"cue": false, "text": "And the big one. We have not shown yet that the fly's wiring helps. We built the comparison eyes, but we haven't run them yet. So today, this is a result about the eye. It doesn't tell us if fly wiring beats a normal network.", "weights": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]}]}, {"num": 9, "title": "From pixels to motion", "speaker": "Ryan", "video": false, "paras": [{"cue": false, "text": "Now, how it works, starting with the eye.", "weights": [1, 1, 1, 1, 1, 1, 1, 1]}, {"cue": false, "text": "Each camera frame is 96 by 96 pixels, at 50 frames a second. We turn it into brightness and map it onto 721 six-sided columns, the same layout as a real fly's eye. The frozen eye model then runs 1 step per frame. We read out the T4 and T5 motion cells: 8 cell types in each of 721 columns, so 5,768 numbers.", "weights": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 3, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2, 1, 2, 1, 1, 1, 1, 1, 1, 1, 1, 3, 1, 1, 5, 1]}, {"cue": false, "text": "If we got the six-sided layout wrong, nothing would crash. It would just be quietly wrong. So a test plays moving stripes to the eye and checks that every motion cell responds to the direction it should. Nothing else gets built until that test passes.", "weights": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]}]}, {"num": 10, "title": "The brain", "speaker": "Elijah", "video": false, "paras": [{"cue": false, "text": "Those numbers feed the brain. We shaped it like the fly's central complex, the part of its brain that handles navigation.", "weights": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]}, {"cue": false, "text": "It has 4,096 simple neurons. 812 of them form a compass ring. Each one boosts its neighbors and quiets the opposite side, like the fly's sense of direction. 3,252 are steering cells. And 32 are outputs, like the nerve cells that carry commands down to the body.", "weights": [1, 1, 3, 1, 1, 3, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 5, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]}, {"cue": false, "text": "Most neurons only connect to a few others, so it has about 130,000 parameters. That's 310 times fewer than a fully connected layer. One catch: it follows the layout of the fly's central complex, but it isn't copied from FlyWire yet.", "weights": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 4, 1, 1, 3, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]}]}, {"num": 11, "title": "A fly on a trackball", "speaker": "Elijah", "video": false, "paras": [{"cue": false, "text": "Those 32 outputs are where the body comes in. We used flybody, a physics model of the fruit fly from DeepMind and Janelia. We set it up like a real tethered fly.", "weights": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]}, {"cue": false, "text": "The wings steer. We reused flybody's trained wing-flapping controller, and the steering command makes the left and right wings beat differently. flybody can't walk on its own yet, so we gave the legs a simple walking pattern on a trackball. How the ball spins becomes the gas and brake.", "weights": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]}, {"cue": false, "text": "It works from start to finish, but it runs about 90 times slower than real time. So every result you've seen today skips the body and drives the car straight from the brain.", "weights": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]}]}, {"num": 12, "title": "Silverstone, rebuilt in MuJoCo", "speaker": "Payton", "video": false, "paras": [{"cue": false, "text": "The practice track is where most of the science happens.", "weights": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1]}, {"cue": false, "text": "Most people use CarRacing, a simple game viewed from above. We chose MuJoCo instead for one main reason. T4 and T5 detect motion, so the eye needs a driver's view with real motion in it. Things grow as you speed up and slide sideways as you turn. MuJoCo is also what the fly body runs in, so both can share one world.", "weights": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2, 1, 2, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]}, {"cue": false, "text": "The track is built from 1,178 points along the middle of Silverstone, 5.9 kilometers long. Training here used 135 million frames over 118,000 drives. That took about 32 hours on 1 RTX 5090.", "weights": [1, 1, 1, 1, 1, 5, 1, 1, 1, 1, 1, 1, 3, 1, 1, 1, 1, 1, 3, 1, 1, 1, 4, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2]}]}, {"num": 13, "title": "PPO, plus a teacher", "speaker": "Joey", "video": false, "paras": [{"cue": false, "text": "I led training. We used PPO, a standard reinforcement learning method, with 2 additions.", "weights": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]}, {"cue": false, "text": "The reward is about lap time. The fly gets points for moving forward fast, loses some for cutting curbs, loses more for crashing, and gets a bonus for a full lap. We checked that slowing down to put off a crash never pays.", "weights": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]}, {"cue": false, "text": "The first addition is a teacher. It's a classic steering program that can see the car's exact position and speed. During training, an extra loss nudges the fly toward what the teacher would do in the same spot. The fly still drives from pixels only.", "weights": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]}, {"cue": false, "text": "The second is coached training. Training runs a few hours at a time, always starting from the best brain so far. Then Claude reads a summary and suggests small changes, and a person approves them.", "weights": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]}]}, {"num": 14, "title": "Baseline", "speaker": "Payton", "video": false, "paras": [{"cue": false, "text": "Our starting point is plain PPO. Same eye, same brain, same track, and no teacher.", "weights": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]}, {"cue": false, "text": "Each bar is one training session. We measure it by the average distance over 50 drives from random starting points. Random starts stop it from just memorizing the first few corners. The gray bars on the left are plain PPO. Over 25 million steps, it never finished a lap. It reached Vale corner over 6,000 times and only got through 9.", "weights": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2, 1, 1, 1, 1, 1, 1]}, {"cue": false, "text": "Adding the teacher is what broke through. The red bars are sessions with full laps. That's 551 laps in total. The best session made it about 92% of a lap per drive.", "weights": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 3, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2, 1, 1, 1, 1, 1]}]}, {"num": 15, "title": "The ground carried the cues", "speaker": "Ryan", "video": false, "paras": [{"cue": false, "text": "Back to the move into Assetto Corsa, because the fix was all in what the eye sees.", "weights": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]}, {"cue": false, "text": "Here we test one change at a time. Same brain, the same 12 starting points, and no extra training. Matching the camera and controls alone got 231 meters. A copy trained to imitate the teacher did even worse.", "weights": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 3, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]}, {"cue": false, "text": "The big jump came from the ground. Curbs and grass alone added about 400 meters, from all 12 starts. The checkered road nearly tripled that. It turns out the checkers are the fly's speedometer. Without them, the fly almost never braked.", "weights": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]}]}, {"num": 16, "title": "43 hours, 4,774 drives", "speaker": "Joey", "video": false, "paras": [{"cue": false, "text": "Here's every drive the fly made in Assetto Corsa: 43 hours, in real time. Distance uses a log scale. The white line is the middle drive, and each red tick is a full lap.", "weights": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]}, {"cue": false, "text": "Phases A and B use the game's normal look, about 100 meters a drive. C is the painted track, and it jumps right away. But through C and D, still 0 laps.", "weights": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]}, {"cue": false, "text": "The problem wasn't the driver. Assetto Corsa can't pause, so every training update ended the drive. Our drives were capped at 164 seconds, shorter than a lap. So no lap could ever count. When we doubled that, the first lap came within 2 hours.", "weights": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 3, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]}]}, {"num": 17, "title": "Three corners", "speaker": "Payton", "video": false, "paras": [{"cue": false, "text": "So where does it fail? This is every crash from a random start, drawn on the track.", "weights": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]}, {"cue": false, "text": "62% happen at just 3 corners: Vale, Copse and The Loop. Vale is the worst, with 218 crashes. It's a slow corner right after a fast stretch, and the fly brakes too late. Vale was the wall in MuJoCo too. It's the corner plain PPO reached 6,000 times and only got through 9.", "weights": [2, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 3, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2, 1, 1, 1, 1, 1, 1]}, {"cue": false, "text": "These 3 corners are where its next few seconds of lap time are hiding.", "weights": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]}]}, {"num": 18, "title": "Anything moving in the sky", "speaker": "Ryan", "video": false, "paras": [{"cue": false, "text": "The other problem is scenery. Here we fade the game's real sky and trees back into the fly's view.", "weights": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]}, {"cue": false, "text": "At full strength, the fly stops almost right away. Its typical drive is 5 meters. At 25%, it speeds up and then brakes to a stop. Our best guess is that anything moving above the horizon looks like a reason to brake. On the practice track, the sky was empty.", "weights": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]}, {"cue": false, "text": "But at 10%, it adapted overnight. And that's where it set its fastest lap.", "weights": [1, 1, 2, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]}]}, {"num": 19, "title": "Three lessons", "speaker": "Joey", "video": false, "paras": [{"cue": false, "text": "3 lessons.", "weights": [1, 1]}, {"cue": false, "text": "1. Watch what your agent actually sees, at full speed. One overnight run trained in the dark, because the game's clock kept running into the night.", "weights": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]}, {"cue": false, "text": "2. Offline scores can lie. The copy trained to imitate the teacher had the best score on paper and was the worst driver. Only live tests from the same starting points held up.", "weights": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]}, {"cue": false, "text": "3. If your simulator can't pause, how often you train sets the longest drive you can have.", "weights": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]}]}, {"num": 20, "title": "Does the fly's wiring matter?", "speaker": "Elijah", "video": false, "paras": [{"cue": false, "text": "Next, we want to answer the question we started with.", "weights": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1]}, {"cue": false, "text": "We'll run the 3 comparison eyes we've built: a small standard network, a random one, and a shuffled copy of the fly's real wiring that keeps the same number of connections per neuron, with 3 runs each. Then we'll wire the brain from FlyWire's real central complex. We'll switch off one cell type at a time, to see which neurons driving really needs. And we want to speed up the body enough to put the fly's legs on the pedals.", "weights": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]}]}, {"num": 21, "title": "A fly brain at the wheel", "speaker": "Joey", "video": true, "paras": [{"cue": false, "text": "That's Formula Fly, a fly brain at the wheel. Thanks to the teams behind FlyWire, flyvis, flybody, MuJoCo and AssettoCorsaGym. Their work made this possible. The code and paper are linked on screen. Thanks for watching.", "weights": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]}]}], "colors": {"Ryan": "#5ac8fa", "Elijah": "#7fe0a6", "Payton": "#ffd60a", "Joey": "#ff3b2f"}, "roles": {"Ryan": "Vision", "Elijah": "Body", "Payton": "Track", "Joey": "Training"}}</script>
+<script>
+const { segments, colors, roles } = JSON.parse(document.getElementById("data").textContent);
+const text = document.getElementById("text");
+const $ = (id) => document.getElementById(id);
+const fmt = (s) => { s = Math.max(0, Math.round(s)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; };
+const parseTime = (v) => { const [m, s] = v.split(":").map(Number); return s === undefined ? m * 60 : m * 60 + s; };
+
+// Build the text: one block per slide, one span per spoken word.
+const words = [];   // {el, seg, weight}
+const segEls = [];
+segments.forEach((seg, i) => {
+  const block = document.createElement("div");
+  block.className = "seg";
+  block.dataset.speaker = seg.speaker;
+  block.style.setProperty("--c", colors[seg.speaker]);
+  block.innerHTML = `<div class="seghead"><b>${seg.speaker}</b><span>Slide ${seg.num} · ${seg.title}</span>${seg.video ? '<span class="vid">▶ video plays</span>' : ""}</div>`;
+  seg.paras.forEach((para) => {
+    const p = document.createElement("div");
+    if (para.cue) { p.className = "cue"; p.textContent = para.text; block.appendChild(p); return; }
+    p.className = "para";
+    const tokens = para.text.split(/\s+/);
+    tokens.forEach((token, j) => {
+      const span = document.createElement("span");
+      span.className = "w";
+      span.textContent = token;
+      p.appendChild(span);
+      if (j < tokens.length - 1) p.appendChild(document.createTextNode(" "));
+      // Natural pacing: punctuation and paragraph ends take a little longer.
+      let weight = para.weights[j] || 1;  // spoken words: "4,096" counts as 3
+      if (/[,;:—–]$/.test(token)) weight += 0.35;
+      if (/[.?!]["”']?$/.test(token)) weight += 0.7;
+      if (j === tokens.length - 1) weight += 0.6;
+      words.push({ el: span, seg: i, weight, said: para.weights[j] || 1 });
+    });
+    block.appendChild(p);
+  });
+  text.appendChild(block);
+  segEls.push(block);
+});
+words.forEach((w, i) => { w.el.dataset.i = i; });
+
+// Timeline: every word gets a start time so the whole script lands exactly on the target length.
+let target = 870, gap = 1.0, wordT = [], wordEnd = [], segStart = [], segEnd = [], total = 0;
+function computeTimes() {
+  const weightSum = words.reduce((a, w) => a + w.weight, 0);
+  const spoken = Math.max(60, target - gap * (segments.length - 1));
+  const unit = spoken / weightSum;
+  let t = 0, lastSeg = -1;
+  words.forEach((w, i) => {
+    if (w.seg !== lastSeg) {
+      if (lastSeg >= 0) { segEnd[lastSeg] = t; t += gap; }
+      segStart[w.seg] = t; lastSeg = w.seg;
+    }
+    wordT[i] = t; t += w.weight * unit; wordEnd[i] = t;
+  });
+  segEnd[lastSeg] = t; total = t;
+  const said = words.reduce((a, w) => a + w.said, 0);
+  $("pace").textContent = `${Math.round(said / (spoken / 60))} words a minute · ${said} words`;
+  buildBar();
+}
+
+// Layout: the vertical position of each text line and when it should reach the reading line.
+let lineTop = [], lineT = [];
+function computeLines() {
+  lineTop = []; lineT = [];
+  let prev = null;
+  words.forEach((w, i) => {
+    const top = w.el.offsetTop + w.el.closest(".seg").offsetTop;  // span offsets are relative to its .seg
+    if (prev === null || Math.abs(top - prev) > 4) { lineTop.push(top); lineT.push(wordT[i]); prev = top; }
+  });
+}
+
+function wordAt(t) {
+  let lo = 0, hi = words.length - 1;
+  while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (wordT[mid] <= t) lo = mid; else hi = mid - 1; }
+  return lo;
+}
+function scrollY(t) {
+  let k = 0;
+  while (k < lineT.length - 1 && lineT[k + 1] <= t) k++;
+  if (k >= lineT.length - 1) return lineTop[lineTop.length - 1];
+  const f = Math.min(1, Math.max(0, (t - lineT[k]) / (lineT[k + 1] - lineT[k])));
+  return lineTop[k] + (lineTop[k + 1] - lineTop[k]) * f;
+}
+
+// Clock
+let base = 0, startedAt = null;
+const now = () => (startedAt === null ? base : base + (performance.now() - startedAt) / 1000);
+function seek(t) { const playing = startedAt !== null; base = Math.max(0, Math.min(total, t)); startedAt = playing ? performance.now() : null; lastSegShown = segIndex(base); }
+function play() { if (startedAt === null) { startedAt = performance.now(); $("paused").style.display = "none"; } }
+function pause() { if (startedAt !== null) { base = now(); startedAt = null; $("paused").style.display = ""; $("paused").textContent = "Paused · Space to continue"; } }
+function segIndex(t) { let s = 0; while (s < segments.length - 1 && segStart[s + 1] <= t) s++; return s; }
+
+function startWithCount() {
+  if (base > 0) return play();
+  const box = $("count"); let n = 3;
+  box.style.display = "grid"; box.textContent = n;
+  const tick = setInterval(() => {
+    n -= 1;
+    if (n === 0) { clearInterval(tick); box.style.display = "none"; play(); } else box.textContent = n;
+  }, 1000);
+}
+
+function buildBar() {
+  const bar = $("bar");
+  bar.querySelectorAll("div").forEach((d) => d.remove());
+  segments.forEach((seg, i) => {
+    const d = document.createElement("div");
+    d.style.flex = `${segEnd[i] - segStart[i]} 0 0`;
+    d.style.setProperty("--c", colors[seg.speaker]);
+    d.title = `Slide ${seg.num} · ${seg.speaker} · ${fmt(segEnd[i] - segStart[i])}`;
+    bar.insertBefore(d, $("head"));
+  });
+}
+$("bar").addEventListener("click", (e) => {
+  const r = $("bar").getBoundingClientRect();
+  seek(((e.clientX - r.left) / r.width) * total);
+});
+text.addEventListener("click", (e) => { if (e.target.classList.contains("w")) seek(wordT[+e.target.dataset.i]); });
+
+// Render loop
+let lastIdx = -1, lastSegShown = 0, flashUntil = 0;
+function frame() {
+  let t = now();
+  if (t >= total) { t = total; pause(); $("paused").textContent = "Done · R to restart"; }
+  const idx = wordAt(t);
+  if (idx !== lastIdx) {
+    const from = Math.min(idx, Math.max(lastIdx, 0)), to = Math.max(idx, lastIdx);
+    for (let i = from; i <= to; i++) { words[i].el.classList.toggle("past", i < idx); words[i].el.classList.remove("now"); }
+    words[idx].el.classList.add("now");
+    lastIdx = idx;
+  }
+  const markerY = innerHeight * 0.38;
+  $("marker").style.top = `${markerY}px`;
+  text.style.transform = `translate(-50%, ${markerY - scrollY(t) - 30}px)`;
+
+  const s = segIndex(t), seg = segments[s];
+  document.documentElement.style.setProperty("--c", colors[seg.speaker]);
+  $("name").textContent = seg.speaker;
+  $("meta").textContent = `${roles[seg.speaker]} · Slide ${seg.num} of ${segments.length} · ${seg.title}`;
+  const left = segEnd[s] - t;
+  $("segLeft").textContent = fmt(left);
+  $("segLeft").classList.toggle("warn", left < 5 && left > 0);
+  $("elapsed").textContent = `${fmt(t)} / ${fmt(total)}`;
+  $("bar").querySelectorAll("div").forEach((d, i) => d.classList.toggle("done", segEnd[i] <= t));
+  $("head").style.left = `${(t / total) * 100}%`;
+
+  const nextSeg = segments[s + 1];
+  const showNext = nextSeg && left < 6;
+  $("next").classList.toggle("on", !!showNext);
+  if (showNext) $("next").innerHTML = `Up next: <b style="--c:${colors[nextSeg.speaker]}">${nextSeg.speaker}</b> · slide ${nextSeg.num}${nextSeg.speaker === seg.speaker ? " (you again)" : ""}`;
+
+  if (s !== lastSegShown) {
+    if (s > lastSegShown && startedAt !== null) { $("flash").textContent = `Next slide → ${segments[s].num}`; flashUntil = performance.now() + 1400; }
+    lastSegShown = s;
+  }
+  $("flash").classList.toggle("on", performance.now() < flashUntil);
+  requestAnimationFrame(frame);
+}
+
+// Settings
+function retime() {
+  const i = wordAt(now()), frac = (now() - wordT[i]) / Math.max(1e-6, wordEnd[i] - wordT[i]);
+  target = parseTime($("target").value) || target;
+  gap = Math.max(0, parseFloat($("gap").value) || 0);
+  computeTimes(); computeLines();
+  seek(wordT[i] + Math.min(1, Math.max(0, frac)) * (wordEnd[i] - wordT[i]));
+}
+$("target").addEventListener("change", retime);
+$("gap").addEventListener("change", retime);
+Object.keys(colors).forEach((name) => $("focus").insertAdjacentHTML("beforeend", `<option value="${name}">Only ${name}'s lines bright</option>`));
+$("focus").addEventListener("change", () => segEls.forEach((el) => el.classList.toggle("dim", !!$("focus").value && el.dataset.speaker !== $("focus").value)));
+
+let size = 52;
+function setSize(px) { size = Math.max(28, Math.min(96, px)); document.documentElement.style.setProperty("--size", `${size}px`); computeLines(); }
+
+addEventListener("keydown", (e) => {
+  if (e.target.tagName === "INPUT") return;
+  const s = segIndex(now());
+  if (e.key === " ") { e.preventDefault(); startedAt === null ? startWithCount() : pause(); }
+  else if (e.key === "ArrowRight") { e.preventDefault(); seek(segStart[Math.min(s + 1, segments.length - 1)]); }
+  else if (e.key === "ArrowLeft") { e.preventDefault(); seek(now() - segStart[s] > 2 ? segStart[s] : segStart[Math.max(s - 1, 0)]); }
+  else if (e.key === "ArrowUp") { e.preventDefault(); $("target").value = fmt(target + 15); retime(); }
+  else if (e.key === "ArrowDown") { e.preventDefault(); $("target").value = fmt(target - 15); retime(); }
+  else if (e.key === "+" || e.key === "=") setSize(size + 4);
+  else if (e.key === "-" || e.key === "_") setSize(size - 4);
+  else if (e.key.toLowerCase() === "r") { pause(); seek(0); $("paused").textContent = "Paused · Space to start"; }
+  else if (e.key.toLowerCase() === "f") document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
+});
+addEventListener("resize", computeLines);
+
+computeTimes();
+document.fonts.ready.then(() => {
+  computeLines();
+  const start = parseFloat((location.hash.match(/t=([\d.]+)/) || [])[1]);  // e.g. teleprompter.html#t=300 to rehearse from 5:00
+  if (start) seek(start);
+  requestAnimationFrame(frame);
+});
+</script>
+</body>
+</html>

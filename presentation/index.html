@@ -1,0 +1,602 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Formula Fly — CSCI 4220 Final Presentation</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+@font-face{font-family:Outfit;src:url(media/fonts/outfit-latin.woff2) format("woff2");font-weight:100 900}
+:root{
+  --bg:#050608; --ink:#f1f2f4; --ink2:#a9aeb6; --ink3:#6c727b; --red:#ff3b2f; --red2:#ff7a5c;
+  --line:rgba(255,255,255,.1); --card:rgba(18,20,24,.6);
+  --font:Outfit,-apple-system,"Helvetica Neue",Arial,sans-serif;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%;background:#000;color:var(--ink);font-family:var(--font);-webkit-font-smoothing:antialiased;overflow:hidden}
+#deck{position:absolute;left:50%;top:50%;width:1920px;height:1080px;transform-origin:0 0}
+.slide{position:absolute;inset:0;overflow:hidden;display:none;background:var(--bg)}
+.slide.active{display:block}
+.slide.dark{background:radial-gradient(1300px 520px at 50% 118%,rgba(255,59,47,.24),transparent 66%),
+  radial-gradient(1000px 640px at 50% -25%,rgba(255,255,255,.07),transparent 60%),var(--bg)}
+
+/* full-bleed media */
+.fill{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;background:center/cover no-repeat}
+.zoom{transform:scale(1.17);transform-origin:0 100%}
+.veil{position:absolute;inset:0;pointer-events:none;background:
+  linear-gradient(180deg,rgba(5,6,8,.9) 0,rgba(5,6,8,.45) 20%,rgba(5,6,8,0) 38%,rgba(5,6,8,0) 58%,rgba(5,6,8,.7) 80%,rgba(5,6,8,.94) 100%)}
+.veil.deep{background:linear-gradient(180deg,rgba(5,6,8,.92) 0,rgba(5,6,8,.7) 26%,rgba(5,6,8,.2) 46%,rgba(5,6,8,0) 58%,rgba(5,6,8,.7) 80%,rgba(5,6,8,.95) 100%)}
+.veil.heavy{background:linear-gradient(180deg,rgba(5,6,8,.92),rgba(5,6,8,.72) 40%,rgba(5,6,8,.9))}
+.ambient{position:absolute;inset:-120px;background:center/cover no-repeat;filter:blur(80px) brightness(.34) saturate(1.4)}
+
+/* top bar, built by script from data-speaker / data-part */
+.top{position:absolute;top:36px;left:48px;right:48px;display:flex;justify-content:space-between;align-items:center;z-index:20}
+.brand{display:flex;gap:18px;align-items:center;font-size:28px;font-weight:500;letter-spacing:-.01em}
+.brand span{color:var(--ink2);font-weight:300}
+.back{width:48px;height:48px;border-radius:12px;background:rgba(255,255,255,.08);border:1px solid var(--line);display:grid;place-items:center;color:var(--ink2);font-size:22px;backdrop-filter:blur(12px)}
+.pills{display:flex;padding:5px;gap:4px;border-radius:13px;background:rgba(20,22,26,.55);border:1px solid var(--line);backdrop-filter:blur(14px)}
+.pill{font-size:17px;color:var(--ink2);padding:10px 18px;border-radius:9px;display:flex;align-items:center;gap:10px;white-space:nowrap}
+.pill.on{background:rgba(255,255,255,.13);color:#fff}
+.av{width:26px;height:26px;border-radius:50%;background:var(--red);color:#fff;font-size:13px;font-weight:600;display:grid;place-items:center;box-shadow:0 0 14px rgba(255,59,47,.7)}
+.nobrand .brand{visibility:hidden}
+
+/* heading */
+.head{position:absolute;top:118px;left:0;right:0;text-align:center;z-index:8;text-shadow:0 2px 40px rgba(0,0,0,.55)}
+.head.sm{top:104px}
+.head.left{right:auto;left:64px;text-align:left}
+.eyebrow{display:inline-flex;align-items:center;gap:14px;font-size:16px;letter-spacing:.16em;text-transform:uppercase;color:var(--ink2)}
+.eyebrow i{width:10px;height:10px;border-radius:2px;background:var(--red);box-shadow:0 0 10px var(--red)}
+.eyebrow s{width:4px;height:4px;border-radius:50%;background:var(--ink3);text-decoration:none}
+h1{font-size:210px;font-weight:500;letter-spacing:-.035em;line-height:1;margin-top:6px}
+h2{font-size:92px;font-weight:500;letter-spacing:-.028em;line-height:1.02;margin-top:14px}
+.head.sm h2{font-size:58px;margin-top:10px}
+.sub{font-size:28px;color:var(--ink2);margin-top:16px;font-weight:300}
+em{font-style:normal;color:var(--red)}
+
+/* stat card, after the reference dashboards */
+.stat{width:470px;border-radius:8px;background:var(--card);border:1px solid var(--line);backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px);overflow:hidden;z-index:8}
+.stat.l,.stat.r{position:absolute;bottom:44px}
+.stat.l{left:48px}.stat.r{right:48px}
+.stat .in{padding:22px 26px 18px}
+.lab{font-size:15px;letter-spacing:.14em;text-transform:uppercase;color:var(--ink2);display:flex;justify-content:space-between;align-items:center;gap:12px}
+.val{font-size:100px;font-weight:400;letter-spacing:-.035em;line-height:1;margin-top:14px;color:#e9eaec;font-variant-numeric:tabular-nums;white-space:nowrap}
+.val small{font-size:34px;color:var(--ink2);font-weight:300;margin-left:10px;letter-spacing:0}
+.ft{padding:14px 26px;font-size:17px;color:var(--ink2);background:rgba(255,255,255,.035);border-top:1px solid var(--line);display:flex;gap:12px;align-items:center}
+.ft i{flex:none;width:8px;height:8px;border-radius:50%;background:var(--red);box-shadow:0 0 8px var(--red)}
+.stat.hot{border-color:rgba(255,59,47,.45);box-shadow:0 30px 80px -40px rgba(255,59,47,.7)}
+.ok{color:#7fe0a6}.no{color:#ff7d72}
+
+/* callouts: label + leader line drawn by script */
+.ann{position:absolute;font-size:15px;letter-spacing:.14em;text-transform:uppercase;color:#eceef0;white-space:nowrap;z-index:9;padding-bottom:10px}
+.ann b{display:block;font-size:30px;font-weight:400;letter-spacing:-.01em;text-transform:none;margin-top:4px}
+svg.ov{position:absolute;left:0;top:0;width:1920px;height:1080px;pointer-events:none;z-index:9;overflow:visible}
+svg.ov path{fill:none;stroke:rgba(255,255,255,.6);stroke-width:1.3}
+svg.ov circle{fill:#fff;stroke:rgba(255,59,47,.9);stroke-width:4}
+
+/* framed media */
+.frame{position:absolute;border-radius:14px;overflow:hidden;border:1px solid rgba(255,255,255,.14);background:#000 center/cover no-repeat;box-shadow:0 60px 140px -40px rgba(0,0,0,.95)}
+.frame video,.frame img{display:block;width:100%;height:100%;object-fit:cover}
+.px{image-rendering:pixelated}
+.cap{position:absolute;font-size:15px;letter-spacing:.14em;text-transform:uppercase;color:var(--ink2);text-align:center}
+.num{position:absolute;text-align:center;font-size:54px;font-weight:400;letter-spacing:-.03em;color:#e9eaec}
+.tag{position:absolute;text-align:center;font-size:13px;letter-spacing:.18em;text-transform:uppercase;font-weight:600}
+.tag.blue{color:#9cc1ff}.tag.redt{color:var(--red2)}.tag.grey{color:var(--ink3)}
+.panel{position:absolute;border-radius:14px;background:rgba(255,255,255,.028);border:1px solid var(--line);padding:26px 22px 14px}
+.panel img{width:100%;display:block}
+.chip{position:absolute;left:50%;transform:translateX(-50%);display:flex;gap:14px;align-items:center;font-size:20px;color:var(--ink2);padding:14px 26px;border-radius:12px;background:rgba(20,22,26,.6);border:1px solid var(--line);white-space:nowrap;backdrop-filter:blur(14px);z-index:8}
+.chip b{color:var(--ink);font-weight:500}
+.chip i{width:8px;height:8px;border-radius:50%;background:var(--red);box-shadow:0 0 8px var(--red)}
+.streak{position:absolute;height:2px;background:linear-gradient(90deg,transparent,rgba(255,59,47,.55) 25%,#ff8a6a 70%,transparent);box-shadow:0 0 22px 3px rgba(255,59,47,.5)}
+.col{position:absolute;display:flex;flex-direction:column;gap:22px}
+.col .stat{width:100%}
+
+/* big numbered cards */
+.cards{position:absolute;left:148px;right:148px;display:grid;grid-template-columns:repeat(3,1fr);gap:28px}
+.card{border-radius:10px;background:var(--card);border:1px solid var(--line);backdrop-filter:blur(20px);overflow:hidden}
+.card .pic{height:220px;background:#000 center/cover no-repeat;border-bottom:1px solid var(--line)}
+.card .body{padding:30px 32px 34px}
+.card .n{font-size:22px;letter-spacing:.14em;color:var(--red2);font-weight:500}
+.card h3{font-size:40px;font-weight:500;letter-spacing:-.02em;line-height:1.1;margin-top:14px}
+.card p{font-size:23px;color:var(--ink2);line-height:1.4;margin-top:14px;font-weight:300}
+
+/* team row */
+.team{position:absolute;left:50%;transform:translateX(-50%);bottom:52px;width:820px;height:190px;z-index:8}
+.team svg{position:absolute;inset:0}
+.driver{position:absolute;width:150px;margin-left:-75px;text-align:center}
+.driver .face{width:58px;height:58px;margin:0 auto;border-radius:10px;display:grid;place-items:center;font-size:26px;font-weight:500;background:rgba(20,22,26,.75);border:1px solid rgba(255,255,255,.18);backdrop-filter:blur(10px)}
+.driver .face.me{border-color:rgba(255,59,47,.6)}
+.driver .nm{font-size:21px;margin-top:10px}
+.driver .rl{font-size:13px;letter-spacing:.16em;text-transform:uppercase;color:var(--ink2);margin-top:4px}
+
+#bar{position:fixed;left:0;top:0;height:3px;background:var(--red);box-shadow:0 0 12px var(--red);transition:width .3s;z-index:30}
+
+@media print{
+  @page{size:1920px 1080px;margin:0}
+  html,body{overflow:visible;height:auto;background:var(--bg)}
+  #deck{position:static;transform:none!important;width:1920px;height:auto}
+  .slide{display:block!important;position:relative;width:1920px;height:1080px;page-break-after:always;break-after:page}
+  video{visibility:hidden}
+  #bar{display:none}
+  *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+}
+
+/* ?render=base|top|geom: still layers for build/render.py, which composites the videos in ffmpeg */
+.render #deck{left:0;top:0;transform:none!important}
+.render #bar{display:none}
+.render video{visibility:hidden!important}
+.render-top,.render-top body,.render-top #deck,.render-top .slide{background:transparent!important}
+.render-top .below{visibility:hidden!important}
+/* nothing to blur behind a transparent layer, so the glass gets more opaque instead */
+.render-top .stat,.render-top .card{background:rgba(18,20,24,.82)}
+.render-top .chip,.render-top .pills{background:rgba(20,22,26,.82)}
+</style>
+</head>
+<body>
+<div id="bar"></div>
+<div id="deck">
+
+<!-- 1 · TITLE · Joey -->
+<section class="slide" data-title="Formula Fly" data-speaker="Joey" data-part="Intro">
+  <div class="fill zoom" style="background-image:url(media/hero.jpg)"></div>
+  <video class="fill zoom" src="media/hero.mp4" muted loop playsinline preload="auto"></video>
+  <div class="veil deep"></div>
+  <div class="head" style="top:150px">
+    <div class="eyebrow"><i></i>CSCI 4220<s></s>Machine &amp; Deep Learning<s></s>Fall 2026</div>
+    <h1>Formula Fly</h1>
+    <div class="sub">A fruit fly's visual system, at the wheel of a Formula car.</div>
+  </div>
+  <div class="stat l"><div class="in"><div class="lab">Full laps<span>Assetto Corsa</span></div><div class="val">67<small>laps</small></div></div>
+    <div class="ft"><i></i>Driven from 96 × 96 pixels, in real time</div></div>
+  <div class="team">
+    <svg viewBox="0 0 820 190"><defs><filter id="tg"><feGaussianBlur stdDeviation="4"/></filter></defs>
+      <path d="M0 52 C 40 30, 70 29, 100 29 S 240 45, 310 43 S 450 53, 510 51 S 650 27, 720 29 S 790 44, 820 40" fill="none" stroke="#ff3b2f" stroke-width="6" opacity=".55" filter="url(#tg)"/>
+      <path d="M0 52 C 40 30, 70 29, 100 29 S 240 45, 310 43 S 450 53, 510 51 S 650 27, 720 29 S 790 44, 820 40" fill="none" stroke="#ff8a6a" stroke-width="2"/></svg>
+    <div class="driver" style="left:100px;top:0"><div class="face">R</div><div class="nm">Ryan</div><div class="rl">Vision</div></div>
+    <div class="driver" style="left:310px;top:14px"><div class="face">E</div><div class="nm">Elijah</div><div class="rl">Body</div></div>
+    <div class="driver" style="left:510px;top:22px"><div class="face">P</div><div class="nm">Payton</div><div class="rl">Track</div></div>
+    <div class="driver" style="left:720px;top:0"><div class="face me">J</div><div class="nm">Joey</div><div class="rl">Training</div></div>
+  </div>
+  <div class="stat r hot"><div class="in"><div class="lab">Fastest lap<span>Silverstone GP</span></div><div class="val">2:54.3</div></div>
+    <div class="ft"><i></i>Every steering and pedal input is the fly's</div></div>
+</section>
+
+<!-- 2 · THE QUESTION · Ryan -->
+<section class="slide dark" data-title="The question" data-speaker="Ryan" data-part="Story">
+  <div class="head">
+    <div class="eyebrow"><i></i>Why now<s></s>The fly brain is mapped</div>
+    <h2>Can a fly's eye drive?</h2>
+  </div>
+  <div style="position:absolute;left:660px;top:330px;width:600px;height:600px;border-radius:50%;background:radial-gradient(closest-side,rgba(255,59,47,.28),transparent)"></div>
+  <img src="media/charts/retina.svg" alt="The 721-column hexagonal retina" style="position:absolute;left:700px;top:350px;width:520px">
+  <div class="ann" style="left:1330px;top:440px" data-px="1170" data-py="520">The fly's retina<b>721 lenses</b></div>
+  <div class="stat l"><div class="in"><div class="lab">FlyWire<span>2024</span></div><div class="val">139,255</div></div>
+    <div class="ft"><i></i>Neurons in the adult fly brain, all mapped</div></div>
+  <div class="stat r hot"><div class="in"><div class="lab">flyvis optic lobe<span>2024</span></div><div class="val">45k<small>neurons</small></div></div>
+    <div class="ft"><i></i>Predicts real neurons, never controlled anything</div></div>
+</section>
+
+<!-- 3 · THE RIG · Elijah -->
+<section class="slide dark" data-title="The rig" data-speaker="Elijah" data-part="Story">
+  <div class="head">
+    <div class="eyebrow"><i></i>A tethered-fly rig<s></s>Built in software</div>
+    <h2>Eye <em>→</em> Brain <em>→</em> Car</h2>
+  </div>
+  <div class="streak" style="left:120px;right:120px;top:540px"></div>
+  <div class="tag grey" style="left:156px;width:280px;top:372px">Input</div>
+  <div class="tag blue" style="left:488px;width:612px;top:372px">Frozen · fly wiring</div>
+  <div class="tag redt" style="left:1152px;width:280px;top:372px">Trained</div>
+  <div class="tag grey" style="left:1484px;width:280px;top:372px">Output</div>
+  <div class="frame" style="left:156px;top:400px;width:280px;height:280px"><img class="px" src="media/camera.png" alt=""></div>
+  <div class="frame" style="left:488px;top:400px;width:280px;height:280px"><img src="media/retina.png" alt=""></div>
+  <div class="frame" style="left:820px;top:400px;width:280px;height:280px"><img src="media/t4t5.png" alt=""></div>
+  <div class="frame" style="left:1152px;top:400px;width:280px;height:280px;border-color:rgba(255,59,47,.5)"><img src="media/charts/brain_bare.svg" alt="" style="object-fit:cover;object-position:18% 50%"></div>
+  <div class="frame" style="left:1484px;top:400px;width:280px;height:280px"><img src="media/car.jpg" alt=""></div>
+  <div class="num" style="left:156px;width:280px;top:708px">96×96</div><div class="cap" style="left:156px;width:280px;top:774px">Camera</div>
+  <div class="num" style="left:488px;width:280px;top:708px">721</div><div class="cap" style="left:488px;width:280px;top:774px">Hex retina</div>
+  <div class="num" style="left:820px;width:280px;top:708px">5,768</div><div class="cap" style="left:820px;width:280px;top:774px">Motion cells</div>
+  <div class="num" style="left:1152px;width:280px;top:708px">4,096</div><div class="cap" style="left:1152px;width:280px;top:774px">Brain neurons</div>
+  <div class="num" style="left:1484px;width:280px;top:708px">3</div><div class="cap" style="left:1484px;width:280px;top:774px">Steer · throttle · brake</div>
+  <div class="chip" style="bottom:70px"><i></i>One interface: <b>a frame in, three controls out</b></div>
+</section>
+
+<!-- 4 · DEMO 1 · WHAT THE FLY SEES · Ryan -->
+<section class="slide" data-title="Demo: what the fly sees" data-speaker="Ryan" data-part="Demo">
+  <div class="ambient" style="background-image:url(media/eye.jpg)"></div>
+  <div class="head sm">
+    <div class="eyebrow"><i></i>Demo 1<s></s>Recorded run<s></s>Real time</div>
+    <h2>What the fly sees</h2>
+  </div>
+  <div class="frame" style="left:320px;top:230px;width:1280px;height:720px;background-image:url(media/eye.jpg)"><video src="media/eye.mp4" muted playsinline preload="auto"></video></div>
+  <div class="ann" style="left:64px;top:330px" data-px="495" data-py="405">Its eye<b>721 lenses</b></div>
+  <div class="ann" style="left:1660px;top:330px" data-px="800" data-py="405">Motion cells<b>T4 / T5</b></div>
+  <div class="ann" style="left:64px;top:840px" data-px="336" data-py="906">Its output<b>Steer · pedals</b></div>
+  <div class="ann" style="left:1660px;top:600px" data-px="960" data-py="660">The car<b>Driven live</b></div>
+</section>
+
+<!-- 5 · DEMO 2 · MUJOCO LAP · Payton -->
+<section class="slide" data-title="Demo: MuJoCo lap" data-speaker="Payton" data-part="Demo">
+  <div class="ambient" style="background-image:url(media/mujoco_lap.jpg)"></div>
+  <div class="head sm">
+    <div class="eyebrow"><i></i>Demo 2<s></s>MuJoCo practice track<s></s>4× speed</div>
+    <h2>A full lap, from pixels</h2>
+  </div>
+  <div class="frame" style="left:310px;top:220px;width:1300px;height:640px;background-image:url(media/mujoco_lap.jpg)"><video src="media/mujoco_lap.mp4" muted playsinline preload="auto"></video></div>
+  <div class="stat l hot"><div class="in"><div class="lab">Lap time<span>Vision only</span></div><div class="val">2:47</div></div>
+    <div class="ft"><i></i>Our Silverstone, built in MuJoCo</div></div>
+  <img src="media/charts/track.svg" alt="" style="position:absolute;left:800px;bottom:20px;width:320px">
+  <div class="stat r"><div class="in"><div class="lab">Drives that finish<span>Final brain</span></div><div class="val">60–70<small>%</small></div></div>
+    <div class="ft"><i></i>Mean-action lap 157.5 s · teacher 152.7 s</div></div>
+</section>
+
+<!-- 6 · DEMO 3 · INTO ASSETTO CORSA · Payton -->
+<section class="slide" data-title="Demo: into Assetto Corsa" data-speaker="Payton" data-part="Demo">
+  <div style="position:absolute;left:0;top:0;width:960px;height:1080px;overflow:hidden;background:url(media/ac_before.jpg) center/cover">
+    <video class="fill px" src="media/ac_before.mp4" muted loop playsinline preload="auto"></video></div>
+  <div style="position:absolute;left:960px;top:0;width:960px;height:1080px;overflow:hidden;background:url(media/ac_after.jpg) center/cover">
+    <video class="fill" src="media/ac_after.mp4" muted loop playsinline preload="auto"></video></div>
+  <div class="veil"></div>
+  <div style="position:absolute;left:959px;top:0;width:2px;height:1080px;background:#ff6a4d;box-shadow:0 0 24px 4px rgba(255,59,47,.6)"></div>
+  <div class="head">
+    <div class="eyebrow"><i></i>Demo 3<s></s>Assetto Corsa<s></s>No extra training</div>
+    <h2>Same brain. New paint.</h2>
+  </div>
+  <div class="stat l"><div class="in"><div class="lab">Before<span>The game's own look</span></div><div class="val">231<small>m</small></div></div>
+    <div class="ft"><i></i>Average drive · never lapped</div></div>
+  <div class="chip" style="bottom:120px;font-size:34px;padding:16px 30px"><b>7.8×</b></div>
+  <div class="stat r hot"><div class="in"><div class="lab">After<span>Painted curbs + grass</span></div><div class="val">1.8<small>km</small></div></div>
+    <div class="ft"><i></i>Average drive · same 12 starts</div></div>
+</section>
+
+<!-- 7 · DEMO 4 · THE LAP · Joey -->
+<section class="slide" data-title="Demo: the lap" data-speaker="Joey" data-part="Demo">
+  <div class="ambient" style="background-image:url(media/ac_lap.jpg)"></div>
+  <div class="frame" style="left:700px;top:140px;width:1172px;height:879px;background-image:url(media/ac_lap.jpg)"><video src="media/ac_lap.mp4" muted playsinline preload="auto"></video></div>
+  <div class="head left" style="top:180px">
+    <div class="eyebrow"><i></i>Demo 4<s></s>Assetto Corsa<s></s>3× speed</div>
+    <h2 style="font-size:84px">A fly brain<br>laps Silverstone</h2>
+  </div>
+  <div class="stat" style="position:absolute;left:64px;top:520px;width:580px"><div class="in"><div class="lab">This lap<span>Standing start</span></div><div class="val">3:18.1</div></div>
+    <div class="ft"><i></i>Driven live, replayed in full graphics</div></div>
+  <div class="stat hot" style="position:absolute;left:64px;bottom:60px;width:580px"><div class="in"><div class="lab">Fastest<span>Of 67 laps</span></div><div class="val">2:54.3</div></div>
+    <div class="ft"><i></i>Every input is the fly's</div></div>
+</section>
+
+<!-- 8 · RESULTS · Elijah -->
+<section class="slide" data-title="What we can claim" data-speaker="Elijah" data-part="Story">
+  <div class="fill" style="background-image:url(media/film_205.jpg)"></div>
+  <div class="veil heavy"></div>
+  <div class="head" style="top:170px">
+    <div class="eyebrow"><i></i>Results<s></s>In plain words</div>
+    <h2>It drives. It's slow.<br><em>The wiring is unproven.</em></h2>
+  </div>
+  <div class="cards" style="bottom:70px">
+    <div class="stat"><div class="in"><div class="lab">It learned to drive<span class="ok">✓</span></div><div class="val">67<small>laps</small></div></div>
+      <div class="ft"><i></i>From pixels, in a second simulator</div></div>
+    <div class="stat"><div class="in"><div class="lab">It's slow<span class="no">✕</span></div><div class="val">3:07<small>median</small></div></div>
+      <div class="ft"><i></i>Crashes at the same three corners</div></div>
+    <div class="stat hot"><div class="in"><div class="lab">Does fly wiring help?<span>?</span></div><div class="val">Not yet</div></div>
+      <div class="ft"><i></i>Control eyes built, not yet run</div></div>
+  </div>
+</section>
+
+<!-- 9 · THE EYE · Ryan -->
+<section class="slide dark" data-title="The eye" data-speaker="Ryan" data-part="Technical">
+  <div class="head">
+    <div class="eyebrow"><i></i>Method<s></s>The eye</div>
+    <h2>From pixels to motion</h2>
+  </div>
+  <div class="frame" style="left:190px;top:330px;width:440px;height:440px"><img class="px" src="media/camera.png" alt=""></div>
+  <div class="frame" style="left:740px;top:330px;width:440px;height:440px"><img src="media/retina.png" alt=""></div>
+  <div class="frame" style="left:1290px;top:330px;width:440px;height:440px;border-color:rgba(255,59,47,.5)"><img src="media/t4t5.png" alt=""></div>
+  <div class="num" style="left:630px;width:110px;top:510px;color:var(--red)">›</div>
+  <div class="num" style="left:1180px;width:110px;top:510px;color:var(--red)">›</div>
+  <div class="num" style="left:190px;width:440px;top:796px">96 × 96</div><div class="cap" style="left:190px;width:440px;top:862px">Camera · 50 frames a second</div>
+  <div class="num" style="left:740px;width:440px;top:796px">721</div><div class="cap" style="left:740px;width:440px;top:862px">Hex columns · frozen flyvis</div>
+  <div class="num" style="left:1290px;width:440px;top:796px">5,768</div><div class="cap" style="left:1290px;width:440px;top:862px">T4 / T5 motion features</div>
+  <div class="chip" style="bottom:54px"><i></i>Tested: <b>every motion cell prefers its known direction</b></div>
+</section>
+
+<!-- 10 · THE BRAIN · Elijah -->
+<section class="slide dark" data-title="The brain" data-speaker="Elijah" data-part="Technical">
+  <div class="head">
+    <div class="eyebrow"><i></i>Method<s></s>The brain</div>
+    <h2>Shaped like a fly's compass</h2>
+    <div class="sub">Laid out like the central complex. Not yet copied from FlyWire.</div>
+  </div>
+  <img src="media/charts/brain.svg" alt="Schematic of the 4,096-neuron brain" style="position:absolute;left:520px;top:330px;width:880px">
+  <div class="stat l"><div class="in"><div class="lab">Neurons<span>Leaky, recurrent</span></div><div class="val">4,096</div></div>
+    <div class="ft"><i></i>Learned time constants, 5–200 ms</div></div>
+  <div class="stat r hot"><div class="in"><div class="lab">Parameters<span>Sparse</span></div><div class="val">130k</div></div>
+    <div class="ft"><i></i>310× fewer than a dense layer (40.4M)</div></div>
+</section>
+
+<!-- 11 · THE BODY · Elijah -->
+<section class="slide dark" data-title="The body" data-speaker="Elijah" data-part="Technical">
+  <div class="head">
+    <div class="eyebrow"><i></i>Method<s></s>The body<s></s>flybody</div>
+    <h2>A fly on a trackball</h2>
+  </div>
+  <img src="media/fly_ball.png" alt="The flybody fruit fly standing on a trackball" style="position:absolute;left:550px;top:330px;width:820px;mix-blend-mode:lighten;-webkit-mask-image:linear-gradient(180deg,#000 72%,transparent)">
+  <div class="ann" style="left:1540px;top:330px" data-px="1136" data-py="410">Wings<b>Steer</b></div>
+  <div class="ann" style="left:120px;top:400px" data-px="850" data-py="469">Eyes<b>Frozen flyvis</b></div>
+  <div class="ann" style="left:120px;top:620px" data-px="894" data-py="703">Legs<b>Throttle · brake</b></div>
+  <div class="ann" style="left:1540px;top:640px" data-px="1180" data-py="798">Trackball<b>Read as speed</b></div>
+  <div class="stat l"><div class="in"><div class="lab">Slower than real time<span>Why it's offline</span></div><div class="val">~90×</div></div>
+    <div class="ft"><i></i>So our results drive the car directly</div></div>
+  <div class="stat r"><div class="in"><div class="lab">Wing-beat generator<span>Pretrained</span></div><div class="val" style="font-size:72px;padding:12px 0 8px">Reused</div></div>
+    <div class="ft"><i></i>Not trained from scratch</div></div>
+</section>
+
+<!-- 12 · THE TRACK · Payton -->
+<section class="slide dark" data-title="The practice track" data-speaker="Payton" data-part="Technical">
+  <div class="head">
+    <div class="eyebrow"><i></i>Method<s></s>The world</div>
+    <h2>Silverstone, rebuilt in MuJoCo</h2>
+  </div>
+  <img src="media/charts/track.svg" alt="Silverstone centreline" style="position:absolute;left:430px;top:270px;width:1020px">
+  <div class="frame" style="left:1490px;top:330px;width:330px;height:330px"><img src="media/track_view.jpg" alt=""></div>
+  <div class="ann" style="left:1490px;top:684px">First person<b>Real optic flow</b></div>
+  <div class="stat l"><div class="in"><div class="lab">Centreline<span>TUMFTM database</span></div><div class="val">5.9<small>km</small></div></div>
+    <div class="ft"><i></i>1,178 points of the real circuit</div></div>
+  <div class="stat r hot"><div class="in"><div class="lab">Training frames<span>MuJoCo</span></div><div class="val">135M</div></div>
+    <div class="ft"><i></i>118,028 drives · ~32 h on one RTX 5090</div></div>
+</section>
+
+<!-- 13 · TRAINING · Joey -->
+<section class="slide dark" data-title="Training" data-speaker="Joey" data-part="Technical">
+  <div class="head">
+    <div class="eyebrow"><i></i>Method<s></s>Training</div>
+    <h2>PPO, plus a teacher</h2>
+  </div>
+  <svg class="ov" viewBox="0 0 1920 1080" style="z-index:1">
+    <defs><filter id="lg"><feGaussianBlur stdDeviation="3"/></filter></defs>
+    <path d="M420 440 H560 M980 440 H1110 M1450 440 H1560" style="stroke:#ff3b2f;stroke-width:5;opacity:.5" filter="url(#lg)"/>
+    <path d="M420 440 H560 M980 440 H1110 M1450 440 H1560" style="stroke:#ff8a6a;stroke-width:2"/>
+    <path d="M420 730 H560" style="stroke:rgba(255,255,255,.45);stroke-width:2"/>
+    <path d="M770 640 V540" style="stroke:#ff8a6a;stroke-width:2;stroke-dasharray:8 7"/>
+  </svg>
+  <div class="frame" style="left:200px;top:330px;width:220px;height:220px"><img class="px" src="media/camera.png" alt=""></div>
+  <div class="cap" style="left:200px;width:220px;top:566px">Pixels</div>
+  <div class="stat hot" style="position:absolute;left:560px;top:340px;width:420px"><div class="in"><div class="lab">The fly<span>Trained</span></div><div class="val" style="font-size:64px">Eye + brain</div></div><div class="ft"><i></i>Sees only pixels</div></div>
+  <div class="stat" style="position:absolute;left:1110px;top:340px;width:340px"><div class="in"><div class="lab">Actions</div><div class="val" style="font-size:64px">3</div></div><div class="ft">Steer · throttle · brake</div></div>
+  <div class="frame" style="left:1560px;top:330px;width:220px;height:220px"><img src="media/car.jpg" alt=""></div>
+  <div class="cap" style="left:1560px;width:220px;top:566px">Car</div>
+  <div class="frame" style="left:200px;top:620px;width:220px;height:220px;background:#07080a"><img src="media/charts/track.svg" alt="" style="object-fit:contain;padding:14px"></div>
+  <div class="cap" style="left:200px;width:220px;top:856px">Position · speed</div>
+  <div class="stat" style="position:absolute;left:560px;top:640px;width:420px"><div class="in"><div class="lab">Teacher<span>Privileged</span></div><div class="val" style="font-size:64px">Stanley</div></div><div class="ft">Steering law + speed profile</div></div>
+  <div class="ann" style="left:800px;top:560px;padding:0;font-size:14px;color:var(--red2)">Imitation loss · on the fly's own states</div>
+  <div class="stat" style="position:absolute;left:1110px;top:640px;width:670px"><div class="in"><div class="lab">Reward<span>Lap time</span></div><div class="val" style="font-size:36px;padding:12px 0 8px;letter-spacing:-.01em">progress × pace − curbs − crash + lap</div></div><div class="ft"><i></i>Tested: slowing down never pays</div></div>
+  <div class="chip" style="bottom:54px"><i></i>Coached segments: <b>warm start → Claude proposes → a person approves</b></div>
+</section>
+
+<!-- 14 · BASELINE · Payton -->
+<section class="slide dark" data-title="Baseline" data-speaker="Payton" data-part="Technical">
+  <div class="head">
+    <div class="eyebrow"><i></i>Evaluation<s></s>Baseline<s></s>MuJoCo</div>
+    <h2>Plain PPO never lapped</h2>
+  </div>
+  <div class="panel" style="left:48px;top:300px;width:1330px"><img src="media/charts/mujoco_segments.svg" alt="Best 50-drive average per training segment"></div>
+  <div class="col" style="left:1420px;right:48px;top:300px">
+    <div class="stat"><div class="in"><div class="lab">PPO only<span>Baseline</span></div><div class="val">0<small>laps</small></div></div>
+      <div class="ft"><i></i>Reached Vale 6,210×, got through 9</div></div>
+    <div class="stat hot"><div class="in"><div class="lab">PPO + teacher<span>Ours</span></div><div class="val">551<small>laps</small></div></div>
+      <div class="ft"><i></i>Best segment: 92% of a lap per drive</div></div>
+  </div>
+  <div class="chip" style="bottom:54px"><i></i>Metric: <b>mean distance over 50 random-start drives</b></div>
+</section>
+
+<!-- 15 · TRANSFER · Ryan -->
+<section class="slide dark" data-title="Transfer ablation" data-speaker="Ryan" data-part="Technical">
+  <div class="head">
+    <div class="eyebrow"><i></i>Evaluation<s></s>One change at a time<s></s>Same 12 starts</div>
+    <h2>The ground carried the cues</h2>
+  </div>
+  <div class="panel" style="left:48px;top:300px;width:1200px;padding:56px 22px 52px"><img src="media/charts/transfer.svg" alt="Mean drive distance per setup"></div>
+  <div class="frame" style="left:1300px;top:300px;width:274px;height:274px"><img src="media/view_ac_own.png" alt=""></div>
+  <div class="frame" style="left:1598px;top:300px;width:274px;height:274px;border-color:rgba(255,59,47,.5)"><img class="px" src="media/view_fly.png" alt=""></div>
+  <div class="cap" style="left:1300px;width:274px;top:590px">The game's look</div>
+  <div class="cap" style="left:1598px;width:274px;top:590px">What the fly gets</div>
+  <div class="stat hot" style="position:absolute;left:1300px;top:650px;width:572px"><div class="in"><div class="lab">Kerbs + grass alone<span>12 of 12 starts</span></div><div class="val">+396<small>m</small></div></div>
+    <div class="ft"><i></i>95% CI 244–552 m</div></div>
+  <div class="chip" style="bottom:54px"><i></i>The checker is a speedometer: <b>without it, the fly braked 2.6% of the time</b></div>
+</section>
+
+<!-- 16 · 43 HOURS · Joey -->
+<section class="slide dark" data-title="43 hours in real time" data-speaker="Joey" data-part="Technical">
+  <div class="head">
+    <div class="eyebrow"><i></i>Results<s></s>Every drive in Assetto Corsa</div>
+    <h2>43 hours, 4,774 drives</h2>
+  </div>
+  <div class="panel" style="left:48px;top:300px;width:1340px"><img src="media/charts/campaign.svg" alt="Distance of every drive over 43 hours"></div>
+  <div class="col" style="left:1420px;right:48px;top:300px">
+    <div class="stat"><div class="in"><div class="lab">Rollout<span>The real fix</span></div><div class="val">164<small>→ 328 s</small></div></div>
+      <div class="ft"><i></i>Shorter than a lap, so no lap could count</div></div>
+    <div class="stat hot"><div class="in"><div class="lab">Laps<span>After the fix</span></div><div class="val">67</div></div>
+      <div class="ft"><i></i>First one within 2 hours</div></div>
+  </div>
+  <div class="chip" style="bottom:54px;font-size:18px"><b>A–B</b> game's own look <b>C</b> painted track <b>D</b> corner practice <b>E</b> longer rollouts <b>F</b> 10% scenery <b>G</b> 20%</div>
+</section>
+
+<!-- 17 · CORNERS · Payton -->
+<section class="slide dark" data-title="Where it crashes" data-speaker="Payton" data-part="Technical">
+  <div class="head">
+    <div class="eyebrow"><i></i>Failure analysis<s></s>620 crashes from random starts</div>
+    <h2>Three corners</h2>
+  </div>
+  <img src="media/charts/crashes.svg" alt="Where drives crashed on the lap" style="position:absolute;left:480px;top:290px;width:960px">
+  <div class="stat l hot"><div class="in"><div class="lab">At three corners<span>Of all crashes</span></div><div class="val">62<small>%</small></div></div>
+    <div class="ft"><i></i>Vale, Copse and The Loop</div></div>
+  <div class="stat r"><div class="in"><div class="lab">Vale<span>Worst corner</span></div><div class="val">218</div></div>
+    <div class="ft"><i></i>Slow corner after a fast straight</div></div>
+</section>
+
+<!-- 18 · SCENERY · Ryan -->
+<section class="slide dark" data-title="Scenery" data-speaker="Ryan" data-part="Technical">
+  <div class="head">
+    <div class="eyebrow"><i></i>Failure analysis<s></s>Fading the real scenery back in</div>
+    <h2>Anything moving in the sky</h2>
+  </div>
+  <div class="tag grey" style="left:190px;width:340px;top:322px;font-size:16px;text-transform:none;letter-spacing:.06em">α 0</div>
+  <div class="tag redt" style="left:590px;width:340px;top:322px;font-size:16px;text-transform:none;letter-spacing:.06em">α 0.1</div>
+  <div class="tag grey" style="left:990px;width:340px;top:322px;font-size:16px;text-transform:none;letter-spacing:.06em">α 0.25</div>
+  <div class="tag grey" style="left:1390px;width:340px;top:322px;font-size:16px;text-transform:none;letter-spacing:.06em">α 1</div>
+  <div class="frame" style="left:190px;top:352px;width:340px;height:340px"><img class="px" src="media/fade_000.png" alt=""></div>
+  <div class="frame" style="left:590px;top:352px;width:340px;height:340px;border:2px solid var(--red);box-shadow:0 0 60px -10px rgba(255,59,47,.7)"><img class="px" src="media/fade_010.png" alt=""></div>
+  <div class="frame" style="left:990px;top:352px;width:340px;height:340px"><img class="px" src="media/fade_025.png" alt=""></div>
+  <div class="frame" style="left:1390px;top:352px;width:340px;height:340px"><img class="px" src="media/fade_100.png" alt=""></div>
+  <div class="num" style="left:190px;width:340px;top:720px">696 m</div><div class="cap" style="left:190px;width:340px;top:786px">Drives normally</div>
+  <div class="num" style="left:590px;width:340px;top:720px;color:#fff">50 laps</div><div class="cap" style="left:590px;width:340px;top:786px;color:var(--red2)">Adapted · fastest lap</div>
+  <div class="num" style="left:990px;width:340px;top:720px">136 m</div><div class="cap" style="left:990px;width:340px;top:786px">Speeds up, then stops</div>
+  <div class="num" style="left:1390px;width:340px;top:720px">5 m</div><div class="cap" style="left:1390px;width:340px;top:786px">Stalls almost at once</div>
+  <div class="chip" style="bottom:70px;font-size:19px"><i></i>Median drive at each scenery level <b style="font-weight:400;color:var(--ink2)">·</b> α = share of the game's real sky and trees</div>
+</section>
+
+<!-- 19 · LESSONS · Joey -->
+<section class="slide" data-title="What we learned" data-speaker="Joey" data-part="Technical">
+  <div class="fill" style="background-image:url(media/film_140.jpg);filter:blur(6px) brightness(.5);transform:scale(1.05)"></div>
+  <div class="veil heavy"></div>
+  <div class="head" style="top:150px">
+    <div class="eyebrow"><i></i>What we learned</div>
+    <h2>Three lessons</h2>
+  </div>
+  <div class="cards" style="top:360px">
+    <div class="card"><div class="pic px" style="background-image:url(media/view_capture.png)"></div><div class="body"><div class="n">01</div><h3>Watch the agent's real input, at speed</h3><p>One overnight run trained in the dark because the game clock kept running.</p></div></div>
+    <div class="card"><div class="pic" style="background-image:url(media/charts/transfer.svg);background-size:175%;background-position:92% 30%;background-color:#07080a"></div><div class="body"><div class="n">02</div><h3>Offline scores lie</h3><p>The behavior clone had the lowest loss and was the worst driver. Only live tests from paired starts held up.</p></div></div>
+    <div class="card"><div class="pic" style="background-image:url(media/charts/campaign.svg);background-size:130%;background-position:60% 45%;background-color:#07080a"></div><div class="body"><div class="n">03</div><h3>Rollouts must outlast the task</h3><p>When the simulator can't pause, rollout length caps how long a drive can be.</p></div></div>
+  </div>
+</section>
+
+<!-- 20 · NEXT · Elijah -->
+<section class="slide dark" data-title="What's next" data-speaker="Elijah" data-part="Technical">
+  <div class="head" style="top:150px">
+    <div class="eyebrow"><i></i>Next steps</div>
+    <h2>Does the fly's wiring matter?</h2>
+  </div>
+  <div class="cards" style="top:380px">
+    <div class="card"><div class="pic" style="background-image:url(media/retina.png)"></div><div class="body"><div class="n">01 · RQ1</div><h3>Run the control eyes</h3><p>A small CNN, a random projection and a degree-matched shuffle of the real wiring. Three seeds each.</p></div></div>
+    <div class="card"><div class="pic" style="background-image:url(media/charts/brain_bare.svg);background-size:150%;background-position:20% 50%"></div><div class="body"><div class="n">02 · RQ2–3</div><h3>Wire the real brain</h3><p>Copy FlyWire's central complex, then silence one cell type at a time.</p></div></div>
+    <div class="card"><div class="pic" style="background-image:url(media/fly_ball.png)"></div><div class="body"><div class="n">03 · RQ5</div><h3>Legs on the pedals</h3><p>Speed the body up enough to put it in the loop in real time.</p></div></div>
+  </div>
+</section>
+
+<!-- 21 · CLOSE · Joey -->
+<section class="slide" data-title="Thank you" data-speaker="Joey" data-part="Close">
+  <div class="fill zoom" style="background-image:url(media/closer.jpg)"></div>
+  <video class="fill zoom" src="media/closer.mp4" muted loop playsinline preload="auto"></video>
+  <div class="veil deep"></div>
+  <div class="head" style="top:170px">
+    <div class="eyebrow"><i></i>Thank you<s></s>Formula Fly team</div>
+    <h2 style="font-size:130px">A fly brain at the wheel.</h2>
+  </div>
+  <div class="stat l"><div class="in"><div class="lab">Code<span>GitHub</span></div><div class="val" style="font-size:25px;padding:14px 0 8px;letter-spacing:0;line-height:1.3;white-space:normal">github.com/cbu-machine-and-deep-learning-26/formula-fly</div></div>
+    <div class="ft"><i></i>Built on FlyWire, flyvis, flybody, MuJoCo</div></div>
+  <div class="team" style="width:600px">
+    <svg viewBox="0 0 600 190"><path d="M0 44 C 30 30, 50 29, 70 29 S 180 45, 230 43 S 330 47, 380 47 S 480 27, 530 29 S 580 38, 600 36" fill="none" stroke="#ff8a6a" stroke-width="2"/></svg>
+    <div class="driver" style="left:70px;top:0"><div class="face">R</div><div class="nm">Ryan</div></div>
+    <div class="driver" style="left:230px;top:14px"><div class="face">E</div><div class="nm">Elijah</div></div>
+    <div class="driver" style="left:380px;top:18px"><div class="face">P</div><div class="nm">Payton</div></div>
+    <div class="driver" style="left:530px;top:0"><div class="face me">J</div><div class="nm">Joey</div></div>
+  </div>
+  <div class="stat r hot"><div class="in"><div class="lab">Paper<span>Dec 2026</span></div><div class="val" style="font-size:25px;padding:14px 0 8px;letter-spacing:0;line-height:1.3;white-space:normal">joeyrus.com/work/formulafly<br>&nbsp;</div></div>
+    <div class="ft"><i></i>and AssettoCorsaGym · thank you to their authors</div></div>
+</section>
+
+</div>
+<script>
+const deck = document.getElementById("deck");
+const slides = [...document.querySelectorAll(".slide")];
+const ROLES = { Ryan: "Vision", Elijah: "Body", Payton: "Track", Joey: "Training" };
+const RENDER = new URLSearchParams(location.search).get("render");
+let current = 0;
+if (RENDER) document.documentElement.classList.add("render", `render-${RENDER}`);
+
+// Top bar on every slide: event name left, speaker / part / page in a glass pill group right.
+slides.forEach((slide, i) => {
+  const name = slide.dataset.speaker;
+  const page = String(i + 1).padStart(2, "0");
+  slide.insertAdjacentHTML("afterbegin", `<div class="top">
+    <div class="brand"><span class="back">←</span>Formula Fly <span>Silverstone 2026</span></div>
+    <div class="pills"><span class="pill on"><span class="av">${name[0]}</span>${name} · ${ROLES[name]}</span>
+      <span class="pill">${slide.dataset.part}</span><span class="pill">${page} / ${slides.length}</span></div></div>`);
+});
+
+// Leader lines: from the label's underline to its pin, like the reference callouts.
+function drawCallouts(slide) {
+  const labels = slide.querySelectorAll(".ann[data-px]");
+  if (!labels.length) return;
+  const wasHidden = getComputedStyle(slide).display === "none";
+  if (wasHidden) slide.style.display = "block";
+  let paths = "";
+  labels.forEach((label) => {
+    const left = label.offsetLeft, top = label.offsetTop;
+    const right = left + label.offsetWidth, base = top + label.offsetHeight;
+    const pinX = +label.dataset.px, pinY = +label.dataset.py;
+    const endX = Math.abs(pinX - left) < Math.abs(pinX - right) ? left : right;
+    paths += `<path d="M${left} ${base} H${right} M${endX} ${base} L${pinX} ${pinY}"/><circle cx="${pinX}" cy="${pinY}" r="6"/>`;
+  });
+  slide.querySelector("svg.callouts")?.remove();
+  slide.insertAdjacentHTML("beforeend", `<svg class="ov callouts" viewBox="0 0 1920 1080">${paths}</svg>`);
+  if (wasHidden) slide.style.display = "";
+}
+
+function fit() {
+  if (RENDER) return;
+  const scale = Math.min(innerWidth / 1920, innerHeight / 1080);
+  deck.style.transform = `scale(${scale}) translate(-50%, -50%)`;
+}
+
+function show(index) {
+  current = Math.max(0, Math.min(slides.length - 1, index));
+  slides.forEach((slide, i) => {
+    const isActive = i === current;
+    slide.classList.toggle("active", isActive);
+    slide.querySelectorAll("video").forEach((video) => {
+      if (isActive && !RENDER) { video.currentTime = 0; video.play().catch(() => {}); } else { video.pause(); }
+    });
+  });
+  document.getElementById("bar").style.width = `${((current + 1) / slides.length) * 100}%`;
+  history.replaceState(null, "", `#${current + 1}`);
+  document.title = `${current + 1}/${slides.length} · ${slides[current].dataset.title} — Formula Fly`;
+}
+
+addEventListener("keydown", (event) => {
+  if (["ArrowRight", "PageDown", " ", "Enter"].includes(event.key)) { event.preventDefault(); show(current + 1); }
+  else if (["ArrowLeft", "PageUp", "Backspace"].includes(event.key)) { event.preventDefault(); show(current - 1); }
+  else if (event.key === "Home") show(0);
+  else if (event.key === "End") show(slides.length - 1);
+  else if (event.key.toLowerCase() === "f") document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
+  else if (event.key.toLowerCase() === "p") slides[current].querySelectorAll("video").forEach((v) => (v.paused ? v.play() : v.pause()));
+  else if (event.key.toLowerCase() === "r") slides[current].querySelectorAll("video").forEach((v) => { v.currentTime = 0; v.play(); });
+});
+addEventListener("resize", fit);
+fit();
+show((parseInt(location.hash.slice(1), 10) || 1) - 1);
+document.fonts.ready.then(() => slides.forEach(drawCallouts));
+
+// The slide child that holds a video (the video itself, or its frame).
+const layerOf = (video, slide) => { let el = video; while (el.parentElement !== slide) el = el.parentElement; return el; };
+if (RENDER === "top") {
+  // Keep only what paints above the videos: later siblings, plus earlier ones lifted by z-index.
+  const slide = slides[current], kids = [...slide.children];
+  const last = Math.max(-1, ...[...slide.querySelectorAll("video")].map((v) => kids.indexOf(layerOf(v, slide))));
+  kids.forEach((el, i) => { if (i <= last && !(parseInt(getComputedStyle(el).zIndex, 10) > 0)) el.classList.add("below"); });
+}
+if (RENDER === "geom") {
+  const geom = slides.map((slide, i) => {
+    show(i);
+    return [...slide.querySelectorAll("video")].map((video) => {
+      const rect = video.getBoundingClientRect(), style = getComputedStyle(video);
+      const [px, py] = style.objectPosition.split(" ").map(parseFloat);
+      let radius = 0;
+      for (let el = video.parentElement; el !== slide; el = el.parentElement) {
+        const s = getComputedStyle(el);
+        if (s.overflow === "hidden" && parseFloat(s.borderTopLeftRadius)) { radius = parseFloat(s.borderTopLeftRadius) - parseFloat(s.borderTopWidth); break; }
+      }
+      return { src: video.getAttribute("src"), x: rect.x, y: rect.y, w: rect.width, h: rect.height,
+        px: px / 100, py: py / 100, loop: video.loop, pixelated: style.imageRendering === "pixelated", radius };
+    });
+  });
+  document.body.insertAdjacentHTML("beforeend", `<pre id="geom">${JSON.stringify(geom)}</pre>`);
+}
+</script>
+</body>
+</html>

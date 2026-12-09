@@ -1,0 +1,480 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Formula Fly · Studio</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+@font-face{font-family:Outfit;src:url(media/fonts/outfit-latin.woff2) format("woff2");font-weight:100 900}
+:root{--bg:#050608;--panel:#0c0d10;--ink:#f1f2f4;--ink2:#a9aeb6;--ink3:#5d636c;--red:#ff3b2f;--line:rgba(255,255,255,.09);--c:#ff3b2f}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%;background:var(--bg);color:var(--ink);font-family:Outfit,-apple-system,"Helvetica Neue",Arial,sans-serif;-webkit-font-smoothing:antialiased;overflow:hidden}
+button,input{font:inherit;color:inherit}
+button{cursor:pointer;border:0;background:none}
+.app{display:grid;grid-template-rows:auto 1fr auto;height:100%}
+
+/* header */
+header{display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px;padding:12px 20px;border-bottom:1px solid var(--line)}
+.brand{font-size:21px;font-weight:500;white-space:nowrap}.brand span{color:var(--ink2);font-weight:300}
+.group{display:flex;gap:3px;padding:4px;border-radius:11px;background:rgba(255,255,255,.04);border:1px solid var(--line)}
+.group button{padding:6px 11px;border-radius:8px;font-size:15px;color:var(--ink2);display:flex;align-items:center;gap:8px}
+.group button.on{background:rgba(255,255,255,.12);color:#fff}
+.group i{width:8px;height:8px;border-radius:50%}
+.field{display:flex;align-items:center;gap:8px;font-size:14px;color:var(--ink2)}
+.field input{width:66px;padding:6px 8px;border-radius:8px;border:1px solid var(--line);background:rgba(255,255,255,.04);text-align:center}
+.meter{width:90px;height:8px;border-radius:4px;background:rgba(255,255,255,.07);overflow:hidden}
+.meter div{height:100%;width:0;background:#7fe0a6;transition:width .06s}
+.grow{flex:1}
+.sum{font-size:14px;color:var(--ink2);text-align:right;line-height:1.3;white-space:nowrap}
+.sum b{color:var(--ink);font-weight:500}
+.btn{padding:10px 18px;border-radius:10px;background:rgba(255,255,255,.08);border:1px solid var(--line);font-size:15px;font-weight:500;white-space:nowrap}
+.btn.red{background:var(--red);border-color:var(--red);color:#fff;box-shadow:0 0 24px -6px var(--red)}
+.btn:disabled{opacity:.4;cursor:default}
+
+/* main */
+main{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);min-height:0}
+.prompter{position:relative;overflow:hidden;border-right:1px solid var(--line);display:grid;grid-template-rows:auto 3px 1fr auto}
+.phead{display:flex;align-items:flex-end;gap:20px;padding:26px 40px 18px}
+.phead .who{font-size:44px;font-weight:500;letter-spacing:-.02em;color:var(--c);line-height:1}
+.phead .meta{font-size:16px;color:var(--ink2);letter-spacing:.04em;padding-bottom:4px}
+.phead .left{margin-left:auto;text-align:right;font-variant-numeric:tabular-nums}
+.phead .left b{display:block;font-size:44px;font-weight:300;line-height:1}
+.phead .left small{font-size:12px;letter-spacing:.16em;text-transform:uppercase;color:var(--ink2)}
+.phead .left.late b{color:var(--red)}
+.track{background:rgba(255,255,255,.06)}.track div{height:100%;width:0;background:var(--c)}
+.textwrap{position:relative;overflow:hidden;mask-image:linear-gradient(transparent,#000 6%,#000 88%,transparent)}
+.text{position:absolute;left:40px;right:40px;top:0;transition:transform .45s ease}
+.para{font-size:var(--size,40px);line-height:1.45;margin-bottom:.6em;letter-spacing:-.005em}
+.cue{font-size:22px;color:var(--ink3);font-style:italic;margin-bottom:1em}
+.w{color:#d9dce0;border-radius:6px;transition:color .15s}
+.w.past{color:var(--ink3)}
+.w.now{color:#fff;background:rgba(255,255,255,.09);box-shadow:0 0 0 4px rgba(255,255,255,.09)}
+.pfoot{display:flex;gap:10px;white-space:nowrap;overflow:hidden;align-items:center;padding:14px 40px 18px;font-size:15px;color:var(--ink2);border-top:1px solid var(--line);min-height:58px}
+.pfoot kbd{font:inherit;font-size:13px;padding:2px 8px;border-radius:6px;border:1px solid var(--line);background:rgba(255,255,255,.05);color:var(--ink)}
+.next{margin-left:auto;padding:6px 14px;border-radius:9px;background:rgba(255,255,255,.06);opacity:0;transition:opacity .3s;white-space:nowrap}
+.next.show{opacity:1}
+.overlay{position:absolute;inset:0;display:none;place-items:center;text-align:center;background:rgba(5,6,8,.86);z-index:5}
+.overlay.show{display:grid}
+.overlay b{display:block;font-size:200px;font-weight:300;line-height:1}
+.overlay span{font-size:30px;color:var(--c)}
+
+.side{display:grid;grid-template-rows:auto 1fr;min-height:0}
+.screen{padding:18px 18px 12px}
+.screen .box{position:relative;aspect-ratio:16/9;border-radius:10px;overflow:hidden;border:1px solid var(--line);background:#000}
+.screen iframe{position:absolute;inset:0;width:100%;height:100%;border:0;pointer-events:none}
+.rec{display:none;gap:8px;align-items:center;padding:9px 14px;border-radius:10px;background:rgba(255,59,47,.14);border:1px solid rgba(255,59,47,.5);font-size:15px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.rec i{width:10px;height:10px;border-radius:50%;background:var(--red);animation:pulse 1s infinite}
+.recording .rec{display:flex}.recording .sum{display:none}
+@keyframes pulse{50%{opacity:.25}}
+.list{position:relative;overflow:auto;padding:0 12px 16px}
+.row{display:grid;grid-template-columns:34px 10px 1fr auto auto;gap:12px;align-items:center;padding:9px 10px;border-radius:9px;cursor:pointer}
+.row:hover{background:rgba(255,255,255,.04)}
+.row.sel{background:rgba(255,255,255,.08)}
+.row.off{opacity:.3}
+.row .n{font-size:14px;color:var(--ink3);font-variant-numeric:tabular-nums}
+.row .dot{width:9px;height:9px;border-radius:50%}
+.row .t{min-width:0}.row .t b{display:block;font-weight:400;font-size:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.row .t small{font-size:13px;color:var(--ink2)}
+.row .st{font-size:14px;color:var(--ink3);font-variant-numeric:tabular-nums;white-space:nowrap}
+.row .st.ok{color:#7fe0a6}
+.row .acts{display:flex;gap:2px}
+.row .acts button{width:30px;height:30px;border-radius:7px;color:var(--ink2);font-size:13px}
+.row .acts button:hover{background:rgba(255,255,255,.1);color:#fff}
+.row .acts .r{color:var(--red)}
+
+footer{display:flex;align-items:center;gap:14px;padding:12px 22px;border-top:1px solid var(--line);font-size:14px;color:var(--ink2)}
+.bar{flex:1;height:6px;border-radius:3px;background:rgba(255,255,255,.07);overflow:hidden;display:none}
+.bar div{height:100%;width:0;background:var(--red);transition:width .4s}
+#msg a{color:#fff}
+</style>
+</head>
+<body>
+<div class="app" id="app">
+<header>
+  <div class="brand">Formula Fly <span>Studio</span></div>
+  <div class="group" id="who"></div>
+  <label class="field">Total <input id="target" value="14:30" title="Planned length of the whole video (m:ss)"></label>
+  <div class="field">Mic <div class="meter"><div id="level"></div></div></div>
+  <div class="grow"></div>
+  <div class="rec"><i></i><span id="recClock">REC</span></div>
+  <div class="sum" id="sum"></div>
+  <button class="btn" id="playBtn" title="Play the takes from the picked slide (P)">▶ Play</button>
+  <button class="btn red" id="recBtn" title="Record from the picked slide (R)">● Record</button>
+  <button class="btn" id="exportBtn" title="Render the finished MP4">Export</button>
+</header>
+<main>
+  <section class="prompter" id="prompter">
+    <div class="phead"><div class="who" id="pwho"></div><div class="meta" id="pmeta"></div>
+      <div class="left" id="pleft"><b id="pclock">0:00</b><small id="plab">planned</small></div></div>
+    <div class="track"><div id="ptrack"></div></div>
+    <div class="textwrap" id="textwrap"><div class="text" id="text"></div></div>
+    <div class="pfoot" id="pfoot"></div>
+    <div class="overlay" id="overlay"><div><b id="count">3</b><span id="countLab"></span></div></div>
+  </section>
+  <aside class="side">
+    <div class="screen"><div class="box"><iframe id="deck" src="index.html" title="Slides"></iframe></div></div>
+    <div class="list" id="list"></div>
+  </aside>
+</main>
+<footer><span id="msg">Pick a slide, then press <b>R</b> to record from there. Only your voice is saved; the slides and videos are added on export.</span>
+  <div class="bar" id="bar"><div id="barFill"></div></div></footer>
+</div>
+<audio id="player"></audio>
+<script>
+const $ = (id) => document.getElementById(id);
+const fmt = (s) => { s = Math.max(0, Math.round(s)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; };
+const parseTime = (v) => { const [m, s] = String(v).split(":").map(Number); return s === undefined ? m * 60 : m * 60 + s; };
+const GAP = 1.0;
+let segments = [], colors = {}, roles = {}, takes = {}, selected = 1, filter = localStorage.studioWho || "All";
+let mode = "idle";  // idle | recording | playing | exporting
+
+// ---------- script and pacing (same word weights as the teleprompter) ----------
+function buildWords() {
+  segments.forEach((seg) => {
+    seg.words = [];
+    seg.paras.forEach((para, p) => {
+      if (para.cue) return;
+      const tokens = para.text.split(/\s+/);
+      tokens.forEach((token, j) => {
+        let weight = para.weights[j] || 1;
+        if (/[,;:—–]$/.test(token)) weight += 0.35;
+        if (/[.?!]["”']?$/.test(token)) weight += 0.7;
+        if (j === tokens.length - 1) weight += 0.6;
+        seg.words.push({ token, weight, para: p });
+      });
+    });
+  });
+}
+function plan() {
+  const target = parseTime($("target").value) || 870;
+  const total = segments.reduce((a, s) => a + s.words.reduce((b, w) => b + w.weight, 0), 0);
+  const unit = (target - GAP * (segments.length - 1)) / total;
+  segments.forEach((seg) => {
+    let t = 0;
+    seg.words.forEach((w) => { w.t = t; t += w.weight * unit; });
+    seg.planned = t + GAP;
+  });
+  renderList(); showSummary();
+  if (mode === "idle") renderPrompter(seg(selected));
+}
+const seg = (num) => segments[num - 1];
+const inFilter = (s) => filter === "All" || s.speaker === filter;
+
+// ---------- slides ----------
+const deck = $("deck");
+function goTo(num) { try { deck.contentWindow.show(num - 1); } catch (e) { /* iframe still loading */ } }
+deck.addEventListener("load", () => goTo(selected));
+
+// ---------- prompter ----------
+let spans = [], shown = -1, lastWord = -2;
+function renderPrompter(s) {
+  document.documentElement.style.setProperty("--c", colors[s.speaker]);
+  $("pwho").textContent = s.speaker;
+  $("pmeta").textContent = `Slide ${s.num} · ${s.title}${s.video ? " · ▶ video" : ""}`;
+  const text = $("text");
+  text.innerHTML = "";
+  spans = [];
+  let p = -1, el = null;
+  s.paras.forEach((para, i) => {
+    if (para.cue) { const cue = document.createElement("div"); cue.className = "cue"; cue.textContent = para.text; text.appendChild(cue); }
+    else s.words.filter((w) => w.para === i).forEach((w) => {
+      if (w.para !== p) { el = document.createElement("div"); el.className = "para"; text.appendChild(el); p = w.para; }
+      const span = document.createElement("span");
+      span.className = "w"; span.textContent = w.token;
+      el.appendChild(span); el.appendChild(document.createTextNode(" "));
+      spans.push(span);
+    });
+  });
+  shown = s.num; lastWord = -2;
+  text.style.transform = "translateY(24px)";
+  setClock(0, s);
+}
+function highlight(s, t) {
+  let k = -1;
+  while (k + 1 < s.words.length && s.words[k + 1].t <= t) k++;
+  if (k === lastWord) return;
+  spans.forEach((span, i) => { span.className = i < k ? "w past" : i === k ? "w now" : "w"; });
+  lastWord = k;
+  if (k >= 0) {
+    const h = $("textwrap").clientHeight, top = spans[k].offsetTop;
+    $("text").style.transform = `translateY(${Math.min(24, h * 0.33 - top)}px)`;
+  }
+}
+function setClock(t, s, label) {
+  const left = s.planned - t;
+  $("pclock").textContent = left >= 0 ? fmt(left) : `+${fmt(-left)}`;
+  $("plab").textContent = label || (mode === "recording" ? "left on this slide" : "planned");
+  $("pleft").classList.toggle("late", mode === "recording" && left < 0);
+  $("ptrack").style.width = `${Math.min(100, (t / s.planned) * 100)}%`;
+}
+function setFoot(html) { $("pfoot").innerHTML = html; }
+const IDLE_FOOT = "<kbd>R</kbd> record from here <kbd>Enter</kbd> just this slide <kbd>P</kbd> play takes <kbd>↑</kbd><kbd>↓</kbd> pick slide <kbd>+</kbd><kbd>−</kbd> text size";
+const REC_FOOT = "<kbd>→</kbd> next slide <kbd>←</kbd> redo this slide <kbd>H</kbd> hold <kbd>Esc</kbd> stop and save<span class='next' id='next'></span>";
+
+// ---------- slide list ----------
+function renderList() {
+  $("list").innerHTML = segments.map((s) => {
+    const take = takes[s.num];
+    return `<div class="row${s.num === selected ? " sel" : ""}${inFilter(s) ? "" : " off"}" data-num="${s.num}">
+      <span class="n">${String(s.num).padStart(2, "0")}</span><span class="dot" style="background:${colors[s.speaker]}"></span>
+      <div class="t"><b>${s.title}</b><small>${s.speaker} · ${fmt(s.planned)} planned</small></div>
+      <span class="st${take ? " ok" : ""}">${take ? "✓ " + fmt(take.duration) : "not recorded"}</span>
+      <span class="acts"><button class="r" data-act="rec" title="Record this slide">●</button>
+      ${take ? '<button data-act="play" title="Play take">▶</button><button data-act="del" title="Delete take">✕</button>' : ""}</span></div>`;
+  }).join("");
+}
+$("list").addEventListener("click", async (event) => {
+  const row = event.target.closest(".row");
+  if (!row || mode !== "idle") return;
+  const num = +row.dataset.num, act = event.target.dataset.act;
+  select(num);
+  if (act === "rec") record([num]);
+  if (act === "play") playTakes([num]);
+  if (act === "del" && confirm(`Delete the take for slide ${num}?`)) {
+    takes = await (await fetch(`/api/take?slide=${num}`, { method: "DELETE" })).json();
+    renderList(); showSummary();
+  }
+});
+function select(num) {
+  selected = Math.max(1, Math.min(segments.length, num));
+  renderList(); renderPrompter(seg(selected)); goTo(selected);
+  const row = document.querySelector(".row.sel"), list = $("list");  // not scrollIntoView: it also scrolls the page
+  if (row.offsetTop < list.scrollTop) list.scrollTop = row.offsetTop;
+  else if (row.offsetTop + row.offsetHeight > list.scrollTop + list.clientHeight) list.scrollTop = row.offsetTop + row.offsetHeight - list.clientHeight;
+}
+function showSummary() {
+  const done = segments.filter((s) => takes[s.num]);
+  const length = segments.reduce((a, s) => a + (takes[s.num] ? takes[s.num].duration : s.planned), 0);
+  $("sum").innerHTML = `<b>${done.length}/${segments.length}</b> slides recorded<br>video ≈ <b>${fmt(length)}</b>`;
+}
+function renderWho() {
+  $("who").innerHTML = ["All", ...Object.keys(colors)].map((name) =>
+    `<button class="${name === filter ? "on" : ""}" data-who="${name}">${name === "All" ? "" : `<i style="background:${colors[name]}"></i>`}${name === "All" ? "Everyone" : name}</button>`).join("");
+}
+$("who").addEventListener("click", (event) => {
+  const button = event.target.closest("button");
+  if (!button || mode !== "idle") return;
+  filter = localStorage.studioWho = button.dataset.who;
+  renderWho(); renderList();
+  const first = segments.find((s) => s.num >= selected && inFilter(s)) || segments.find(inFilter);
+  if (first) select(first.num);
+});
+
+// ---------- microphone ----------
+let stream = null, level = 0, quietSince = performance.now(), threshold = 0.02;
+async function enableMic() {
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: true, autoGainControl: false } });
+  } catch (error) {
+    say(`Microphone blocked: allow it in Chrome's address bar, then reload. (${error.name})`);
+    return false;
+  }
+  const context = new AudioContext(), analyser = context.createAnalyser();
+  analyser.fftSize = 1024;
+  context.createMediaStreamSource(stream).connect(analyser);
+  const buffer = new Float32Array(analyser.fftSize);
+  (function loop() {
+    analyser.getFloatTimeDomainData(buffer);
+    level = Math.sqrt(buffer.reduce((a, v) => a + v * v, 0) / buffer.length);
+    if (level > threshold) quietSince = performance.now();
+    $("level").style.width = `${Math.min(100, level * 600)}%`;
+    $("level").style.background = level > 0.25 ? "#ff7d72" : "#7fe0a6";
+    requestAnimationFrame(loop);
+  })();
+  return true;
+}
+
+// ---------- recording ----------
+// One continuous recording per run; each slide is a marked span that the server cuts into its own take.
+let rec = null;
+function countdown(seconds, label) {
+  return new Promise((resolve) => {
+    let n = seconds, ambient = [];
+    $("countLab").textContent = label; $("count").textContent = n; $("overlay").classList.add("show");
+    const sample = setInterval(() => ambient.push(level), 50);
+    const tick = setInterval(() => {
+      n -= 1;
+      if (n > 0) { $("count").textContent = n; return; }
+      clearInterval(tick); clearInterval(sample); $("overlay").classList.remove("show");
+      ambient.sort((a, b) => a - b);  // quiet threshold from the room's own noise
+      threshold = Math.max(0.012, (ambient[Math.floor(ambient.length / 2)] || 0) * 3);
+      resolve();
+    }, 1000);
+  });
+}
+async function record(queue) {
+  if (!queue.length) return say("No slides to record with this speaker filter.");
+  if (!stream && !(await enableMic())) return;
+  const type = ["audio/webm;codecs=opus", "audio/mp4"].find((t) => MediaRecorder.isTypeSupported(t));
+  const recorder = new MediaRecorder(stream, type ? { mimeType: type } : {});
+  const chunks = [];
+  recorder.ondataavailable = (event) => event.data.size && chunks.push(event.data);
+  await new Promise((resolve) => { recorder.onstart = resolve; recorder.start(1000); });
+  rec = { recorder, chunks, t0: performance.now(), marks: [], queue, i: 0, busy: true, hold: false };
+  mode = "recording"; $("app").classList.add("recording"); updateButtons();
+  setFoot(REC_FOOT);
+  const first = seg(queue[0]);
+  renderPrompter(first); goTo(first.num);
+  await countdown(3, `${first.speaker}, you're up`);
+  if (!rec) return;  // stopped during the count-in
+  beginSlide();
+  requestAnimationFrame(recTick);
+}
+function beginSlide() {
+  const s = seg(rec.queue[rec.i]);
+  select(s.num);
+  rec.start = performance.now(); rec.busy = false; rec.hold = false; quietSince = performance.now();
+  say(`Recording slide ${s.num} · ${s.speaker}. Read the bright word; the slide moves on when time is up and you pause.`);
+}
+async function nextSlide() {
+  if (!rec || rec.busy) return;
+  rec.busy = true;
+  const now = performance.now(), num = rec.queue[rec.i];
+  rec.marks.push({ slide: num, start: (rec.start - rec.t0) / 1000, end: (now - rec.t0) / 1000 });
+  rec.i += 1;
+  if (rec.i >= rec.queue.length) return stopRecording();
+  const next = seg(rec.queue[rec.i]);
+  renderPrompter(next); goTo(next.num);
+  // A new voice or a skipped slide gets a short count-in, cut out of the takes.
+  if (next.num !== num + 1 || next.speaker !== seg(num).speaker) await countdown(2, `${next.speaker} · slide ${next.num}`);
+  if (rec) beginSlide();
+}
+function redoSlide() {
+  if (!rec || rec.busy) return;
+  rec.start = performance.now(); quietSince = performance.now();
+  goTo(rec.queue[rec.i]); renderPrompter(seg(rec.queue[rec.i]));
+  say("Starting this slide again. The earlier attempt is dropped.");
+}
+function recTick() {
+  if (!rec) return;
+  const s = seg(rec.queue[rec.i]), now = performance.now();
+  $("recClock").textContent = `REC ${fmt((now - rec.t0) / 1000)}`;
+  if (!rec.busy) {
+    const t = (now - rec.start) / 1000;
+    highlight(s, t);
+    setClock(t, s, rec.hold ? "holding · → when done" : undefined);
+    const nextNum = rec.queue[rec.i + 1], banner = $("next");
+    if (banner) {
+      banner.classList.toggle("show", !!nextNum && s.planned - t < 6);
+      if (nextNum) banner.textContent = `Next: slide ${nextNum} · ${seg(nextNum).speaker}`;
+    }
+    // Move on once the planned time is up and the speaker has paused (or 8 s late at most).
+    const over = t - s.planned;
+    if (!rec.hold && over >= 0 && (now - quietSince > 700 || over > 8)) nextSlide();
+  }
+  requestAnimationFrame(recTick);
+}
+async function stopRecording() {
+  if (!rec) return;
+  const { recorder, chunks, marks } = rec;
+  rec = null;
+  $("overlay").classList.remove("show");
+  await new Promise((resolve) => { recorder.onstop = resolve; recorder.stop(); });
+  mode = "idle"; $("app").classList.remove("recording"); updateButtons(); setFoot(IDLE_FOOT);
+  if (!marks.length) { say("Stopped. Nothing saved."); renderPrompter(seg(selected)); return; }
+  say(`Saving ${marks.length} take${marks.length > 1 ? "s" : ""}…`);
+  const blob = new Blob(chunks, { type: recorder.mimeType });
+  const response = await fetch(`/api/session?marks=${encodeURIComponent(JSON.stringify(marks))}`,
+    { method: "POST", body: blob, headers: { "Content-Type": blob.type } });
+  const data = await response.json();
+  if (!response.ok) return say(`Could not save: ${data.error}`);
+  takes = data; renderList(); showSummary();
+  say(`Saved slide${marks.length > 1 ? "s" : ""} ${marks.map((m) => m.slide).join(", ")}. Press ▶ on a slide to listen back.`);
+  renderPrompter(seg(selected));
+}
+
+// ---------- playback ----------
+let playing = null;
+async function playTakes(queue) {
+  queue = queue.filter((num) => takes[num]);
+  if (!queue.length) return say("Nothing recorded from here yet.");
+  mode = "playing"; updateButtons();
+  const player = $("player");
+  playing = { stop: false };
+  for (const num of queue) {
+    if (playing.stop) break;
+    const s = seg(num);
+    select(num);
+    player.src = `/takes/slide-${String(num).padStart(2, "0")}.wav?v=${takes[num].mtime}`;
+    say(`Playing slide ${num} · ${s.speaker}. Esc stops.`);
+    await player.play().catch(() => {});
+    await new Promise((resolve) => {
+      const tick = () => {
+        if (playing.stop || player.ended || player.paused) return resolve();
+        const t = (player.currentTime / takes[num].duration) * s.planned;  // text follows the take's own pace
+        highlight(s, t); setClock(t, s, "playback");
+        requestAnimationFrame(tick);
+      };
+      tick();
+    });
+  }
+  player.pause(); playing = null; mode = "idle"; updateButtons(); renderPrompter(seg(selected));
+  say("Playback finished.");
+}
+
+// ---------- export ----------
+$("exportBtn").addEventListener("click", async () => {
+  const missing = segments.filter((s) => !takes[s.num]).map((s) => s.num);
+  if (missing.length && !confirm(`Slides ${missing.join(", ")} have no take yet and will be silent. Export anyway?`)) return;
+  const response = await fetch("/api/export", { method: "POST", body: JSON.stringify({ target: parseTime($("target").value) }) });
+  if (!response.ok) return say((await response.json()).error);
+  mode = "exporting"; updateButtons(); $("bar").style.display = "block";
+  const poll = setInterval(async () => {
+    const status = await (await fetch("/api/status")).json();
+    $("barFill").style.width = `${status.progress * 100}%`;
+    say(status.message);
+    if (status.state === "running") return;
+    clearInterval(poll); mode = "idle"; updateButtons(); $("bar").style.display = "none";
+    if (status.state === "done") $("msg").innerHTML = `Exported <a href="/${status.output}?v=${Date.now()}" target="_blank">${status.output}</a> · it's in the presentation folder.`;
+  }, 1000);
+});
+
+// ---------- controls ----------
+function say(text) { $("msg").textContent = text; }
+function updateButtons() {
+  $("recBtn").disabled = $("playBtn").disabled = $("exportBtn").disabled = mode !== "idle";
+}
+function queueFrom(num) { return segments.filter((s) => s.num >= num && inFilter(s)).map((s) => s.num); }
+$("recBtn").addEventListener("click", () => mode === "idle" && record(queueFrom(selected)));
+$("playBtn").addEventListener("click", () => mode === "idle" && playTakes(queueFrom(selected)));
+$("target").addEventListener("change", () => { localStorage.studioTarget = $("target").value; plan(); });
+let size = +(localStorage.studioSize || 40);
+function setSize(px) { size = Math.max(24, Math.min(72, px)); localStorage.studioSize = size; document.documentElement.style.setProperty("--size", `${size}px`); }
+addEventListener("keydown", (event) => {
+  if (event.target.tagName === "INPUT") return;
+  const key = event.key;
+  if (key === "+" || key === "=") return setSize(size + 4);
+  if (key === "-") return setSize(size - 4);
+  if (mode === "recording") {
+    if (["ArrowRight", " ", "Enter"].includes(key)) { event.preventDefault(); nextSlide(); }
+    else if (key === "ArrowLeft") redoSlide();
+    else if (key.toLowerCase() === "h" && rec) rec.hold = !rec.hold;
+    else if (key === "Escape") stopRecording();
+  } else if (mode === "playing") {
+    if (key === "Escape") { playing.stop = true; $("player").pause(); }
+    if (key === "ArrowRight") $("player").pause();  // skip to the next take
+  } else if (mode === "idle") {
+    if (key === "ArrowDown" || key === "ArrowRight") { event.preventDefault(); select(selected + 1); }
+    else if (key === "ArrowUp" || key === "ArrowLeft") { event.preventDefault(); select(selected - 1); }
+    else if (key.toLowerCase() === "r") record(queueFrom(selected));
+    else if (key === "Enter") record([selected]);
+    else if (key.toLowerCase() === "p") playTakes(queueFrom(selected));
+  }
+});
+addEventListener("beforeunload", (event) => { if (mode === "recording") event.preventDefault(); });
+
+(async function init() {
+  const data = await (await fetch("/api/script")).json();
+  ({ segments, colors, roles } = data);
+  takes = await (await fetch("/api/takes")).json();
+  if (localStorage.studioTarget) $("target").value = localStorage.studioTarget;
+  setSize(size);
+  if (filter !== "All" && !colors[filter]) filter = "All";
+  buildWords(); renderWho(); plan(); setFoot(IDLE_FOOT);
+  const first = segments.find(inFilter);
+  select(first ? first.num : 1);
+  enableMic();
+})();
+</script>
+</body>
+</html>
