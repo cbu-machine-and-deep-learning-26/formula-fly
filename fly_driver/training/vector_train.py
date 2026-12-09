@@ -42,12 +42,13 @@ from fly_driver.training.ppo import PPOLearner, RolloutBuffer
 from fly_driver.training.teacher import OFF_TARGET
 from fly_driver.training.vector_env import SubprocVectorEnv, SyncVectorEnv, VectorEnv
 
-__all__ = ["VectorRollout", "build_vector_env", "run_vectorized"]
+__all__ = ["VectorRollout", "build_vector_env", "hand_back", "run_vectorized"]
 
 
 def build_vector_env(config: TrainConfig, *, in_process: bool = False) -> VectorEnv:
     """The training tracks for ``config``: worker processes, or one process for tests."""
-    if in_process:
+    # Assetto Corsa is one real-time game: its single env runs in this process.
+    if in_process or (config.env.type == "assetto_corsa" and config.num_envs == 1):
         from fly_driver.training.env_factory import build_env
 
         return SyncVectorEnv(lambda: build_env(config.env, training=True), config.num_envs)
@@ -255,9 +256,16 @@ def run_vectorized(
     episode_seeds = np.random.default_rng(seed)
     # A share of training episodes is driven by the teacher itself, so its passes through
     # corners the policy never survives (T3, Nov 5) enter the data the teacher loss sees.
-    drive_share = float((config.env.params.get("teacher_drive") or {}).get("share", 0.0))
+    drive = config.env.params.get("teacher_drive") or {}
+    drive_share = float(drive.get("share", 0.0))
     if not 0.0 <= drive_share < 1.0:
         raise ValueError(f"env.params.teacher_drive.share must be in [0, 1), got {drive_share}")
+    # The teacher hands the car back after this many steps. Whole teacher drives were a third of
+    # an Assetto Corsa run's steps (Nov 30, 2026), and the policy then gets a start at speed.
+    drive_max_steps = drive.get("max_steps")
+    if drive_max_steps is not None and int(drive_max_steps) < 1:
+        raise ValueError(f"env.params.teacher_drive.max_steps must be >= 1, got {drive_max_steps}")
+    teacher_steps = np.zeros(num_envs, dtype=np.int64)
     drive_rng = np.random.default_rng(seed + 7919)
     # Braking is rare in a rollout, so its teacher error is averaged away against PPO's pull
     # toward speed (T3's last corner, Nov 5): weigh the steps where the teacher brakes.
@@ -265,16 +273,22 @@ def run_vectorized(
     if brake_weight <= 0:
         raise ValueError(f"env.params.teacher_weights.brake must be positive, got {brake_weight}")
     teacher_driven = np.zeros(num_envs, dtype=np.bool_)
+    # AC's env builds the teacher for its own track and car, and shows who is driving.
+    env = vector_env.envs[0] if isinstance(vector_env, SyncVectorEnv) else None
+    show_driver = getattr(env, "show_driver", lambda driver: None)
 
     def draw_driver(index: int) -> None:
         teacher_driven[index] = drive_share > 0 and drive_rng.random() < drive_share
+        teacher_steps[index] = 0
         tallies[index].teacher_driven = bool(teacher_driven[index])
+        show_driver("teacher" if teacher_driven[index] else "fly")
 
     teacher = None
     if ppo.uses_teacher or drive_share > 0:
         from fly_driver.training.teacher import DrivingTeacher
 
-        teacher = DrivingTeacher.for_centerline(
+        build_teacher = getattr(env, "driving_teacher", DrivingTeacher.for_centerline)
+        teacher = build_teacher(
             fraction=ppo.teacher_speed_fraction, lookahead_s=ppo.teacher_lookahead_s
         )
     # Each track's car state before its next action: what the teacher labels.
@@ -282,6 +296,9 @@ def run_vectorized(
 
     def remember_car(index: int, info: dict[str, Any] | None) -> None:
         info = info or {}
+        if "teacher_state" in info:
+            car_state[:, index] = info["teacher_state"]
+            return
         for row, key in enumerate(("arclength_m", "speed_mps", "lateral_m", "heading_error_rad")):
             car_state[row, index] = float(info.get(key) or 0.0)
 
@@ -347,6 +364,7 @@ def run_vectorized(
 
             stored_rewards = result.rewards.astype(np.float64).copy()
             ended = result.terminated | result.truncated
+            teacher_steps[teacher_driven] += 1
             if result.final_frames:
                 # Bootstrap a capped episode from the frame the cap cut off, through that
                 # track's eye and brain before they go back to rest.
@@ -399,6 +417,10 @@ def run_vectorized(
                 tallies[index] = _new_tally(_EpisodeTally, frame_rate_hz, reset_info)
                 draw_driver(index)
                 pending_seeds[index] = draw_seed()
+            # The episode stays a teacher drive in the log: its score is not the policy's.
+            for index in hand_back(teacher_driven, teacher_steps, drive_max_steps):
+                teacher_driven[index] = False
+                show_driver("fly")
             if done_indices:
                 batch_eye.reset(done_indices)
                 if batch_brain is not None:
@@ -410,6 +432,7 @@ def run_vectorized(
         last_values = np.where(rollout.episode_ends[-1], 0.0, last_values)
         rollout.compute_advantages(last_values, gamma=ppo.gamma, gae_lambda=ppo.gae_lambda)
         buffer = rollout.flatten()
+        show_driver("learning")
         stats = learner.update(buffer, update_index=update, total_updates=config.num_updates)
         policy.update_normalizer(torch.as_tensor(buffer.features, device=device))
         if batch_brain is not None and brain_state is not None:
@@ -497,6 +520,15 @@ def run_vectorized(
         last_update=last_record,
         eval_reports=tuple(eval_reports),
     )
+
+
+def hand_back(
+    teacher_driven: np.ndarray, teacher_steps: np.ndarray, max_steps: int | None
+) -> list[int]:
+    """The tracks whose teacher drive has had ``max_steps`` steps and goes back to the policy."""
+    if max_steps is None:
+        return []
+    return [int(index) for index in np.flatnonzero(teacher_driven & (teacher_steps >= max_steps))]
 
 
 def _new_tally(tally_class: Any, frame_rate_hz: float, info: dict[str, Any]) -> Any:

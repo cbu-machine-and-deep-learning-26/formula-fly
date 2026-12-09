@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import csv
+from dataclasses import replace
 from types import SimpleNamespace
 
 import numpy as np
@@ -11,6 +12,7 @@ import pytest
 torch = pytest.importorskip("torch")
 
 from fly_driver.interface import FRAME_RATE_HZ, FRAME_SHAPE  # noqa: E402
+from fly_driver.policies.mlp_policy import MlpPolicy  # noqa: E402
 from fly_driver.training import (  # noqa: E402
     BrainConfig,
     EnvConfig,
@@ -135,6 +137,16 @@ def test_bc_checkpoint_drives_through_load_driver(run: dict) -> None:
     np.testing.assert_allclose(driven, expected, atol=1e-6)
     # And it learned the task: steer follows the brighter side.
     assert np.corrcoef(driven[:, 0], controls[:, 0])[0, 1] > 0.8
+
+
+def test_the_normalizer_is_kept_when_asked(run: dict) -> None:
+    warm = MlpPolicy.load(run["config"].init_from).normalizer
+    kept = replace(run["config"], name="kept", epochs=1, refit_normalizer=False)
+    train_bc(kept, log=lambda message: None)
+    for config, same in ((kept, True), (run["config"], False)):
+        saved = MlpPolicy.load(config.run_dir / "policy_final.pt").normalizer
+        assert torch.equal(saved.mean, warm.mean) is same
+        assert torch.equal(saved.var, warm.var) is same
 
 
 def test_bc_refuses_to_overwrite(run: dict) -> None:

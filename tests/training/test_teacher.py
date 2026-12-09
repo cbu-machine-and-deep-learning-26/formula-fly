@@ -219,6 +219,30 @@ def test_teacher_driven_episodes_are_logged_and_never_scored(tmp_path: Path) -> 
     assert all(row["start_focused"] == "True" for row in driven)
 
 
+def test_a_teacher_drive_hands_back_after_max_steps(tmp_path: Path) -> None:
+    from fly_driver.training.vector_train import hand_back
+
+    driven = np.array([True, True, False, True])
+    steps = np.array([5, 4, 9, 7])
+    assert hand_back(driven, steps, 5) == [0, 3]
+    assert hand_back(driven, steps, None) == []
+    config = _config(
+        tmp_path,
+        env=EnvConfig(
+            type="dummy", max_steps=20, params={"teacher_drive": {"share": 0.5, "max_steps": 3}}
+        ),
+        total_env_steps=256,
+    )
+    assert train_seed(config, 0).updates == 4
+    bad = _config(
+        tmp_path,
+        name="bad",
+        env=EnvConfig(type="dummy", params={"teacher_drive": {"share": 0.5, "max_steps": 0}}),
+    )
+    with pytest.raises(ValueError, match="max_steps"):
+        train_seed(bad, 0)
+
+
 def test_weights_make_braking_rows_count_more() -> None:
     targets = torch.tensor([[OFF_TARGET, 1.0], [1.0, OFF_TARGET]])
     prediction = torch.tensor([[OFF_TARGET, 0.0], [0.0, OFF_TARGET]])  # both rows 1.0 short

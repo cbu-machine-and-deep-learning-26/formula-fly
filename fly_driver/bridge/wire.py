@@ -79,6 +79,9 @@ class Telemetry(NamedTuple):
         speed_mps: Car speed.
         tyres_out: Tyres off the track surface, ``0`` to ``4`` (AC's own count).
         centre_on_track: Car centre inside upstream's track occupancy grid.
+        x_m, y_m: Car position on the ground plane, in the axes of upstream's track CSVs.
+        yaw_rad: Car heading in those axes, anticlockwise from +x: within 0.1 degrees of the
+            direction of travel over 4,269 moving samples of recorded AC drives.
     """
 
     tick: int
@@ -89,11 +92,14 @@ class Telemetry(NamedTuple):
     speed_mps: float
     tyres_out: int
     centre_on_track: bool
+    x_m: float = 0.0
+    y_m: float = 0.0
+    yaw_rad: float = 0.0
 
 
 #: ``episode, ended`` and then the :class:`Telemetry` fields. ``episode`` counts the
 #: server's resets, so a client sees when another client reset the car under it.
-OBSERVATION = struct.Struct("!I?IdddddB?")
+OBSERVATION = struct.Struct("!I?IdddddB?ddd")
 
 #: ``seq, is_reset, height, width, channels``. The frame's raw uint8 bytes follow.
 FRAME_HEADER = struct.Struct("!I?HHH")

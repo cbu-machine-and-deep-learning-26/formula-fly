@@ -18,6 +18,8 @@ from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
 
+import numpy as np
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from fly_driver.envs import DummyTrackEnv
@@ -86,6 +88,10 @@ def main(argv: list[str] | None = None) -> int:
         env = build_env(run_config.env)
         try:
             driver = load_driver(run_config, args.checkpoint, env)
+            # The first act pays the eye's and CUDA's start-up (0.1-0.3 s on the 4090), and a
+            # real-time env (Assetto Corsa) ends that episode as a late step; pay it here.
+            # The harness resets the driver at every episode start.
+            driver.act(np.zeros(driver.frame_shape, dtype=np.uint8))
             config = replace(config, frame_rate_hz=float(env.frame_rate_hz))
         finally:
             env.close()

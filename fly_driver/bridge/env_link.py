@@ -157,8 +157,10 @@ def serve_env(car: AcCar, listener: socket.socket, hello: dict[str, Any]) -> Non
         listener: Bound and listening, e.g. from
             :func:`~fly_driver.bridge.fly_side.open_listener`.
         hello: Sent to each client on connect: ``track``, ``car``, ``frame_shape``,
-            ``frame_rate_hz``.
+            ``frame_rate_hz``. The telemetry fields are added, so a client from another
+            version refuses the server instead of misreading its records.
     """
+    hello = {**hello, "telemetry": list(Telemetry._fields)}
     lock = threading.Lock()
     state = {"episode": 0}
 

@@ -1,0 +1,146 @@
+# GH-29: Assetto Corsa from the lap teacher's best, the first MuJoCo driver that finishes laps
+# (runs/lap_teacher_20261106 on the CBU lab 5090s: 137 laps in its last 50-minute segment).
+# v6's AC condition with the lap teacher's strategy: init_from, the policy's log-std ceiling,
+# the lap bonus, and the driving teacher on AC's own track (borders_csv). `relocate` stands in
+# for random_start. Left out: corner_bonus_m (the AC env reports no corner_complete).
+# Every key maps to fly_driver.training.TrainConfig; unknown keys are an error.
+name: flyvis_cx_ac_lap
+output_dir: runs
+# lap_teacher_20261106/best: lap_teacher_20261106_s13 update 700, the coach's last warm start
+# (its best.json still names s10 update 230, which drove the same: 60-70% of drives a lap,
+# 2:38-2:43). Not in git: copied into weights/ (git-ignored), with brain_best.pt beside it.
+init_from: weights/lap_teacher_20261106/policy_best.pt
+seeds: [0]  # one AC instance, so one seed at a time
+total_env_steps: 1000000
+device: auto
+
+eye:
+  type: flyvis          # flyvis | pixels (GH-15 adds the CNN, random-projection and shuffled controls)
+  frozen: true          # false fine-tunes the eye with the policy; needs a feed-forward eye
+  params: {}            # e.g. readouts: [T4a, T4b, T4c, T4d, T5a, T5b, T5c, T5d], checkpoint: flow/0000/000
+
+# 4096 neurons: scripts/brain_frame_time.py at the flyvis T4/T5 width (5768 inputs) puts the
+# brain step at ~1.4 ms on a Mac CPU. Render, eye and policy already take ~14-16 ms of the
+# 20 ms frame (docs/training.md), and 16384 neurons (~4.1 ms) would use all of what is left.
+# output_dim 32 is the sweep's readout width, so the head stays small next to the brain.
+brain:
+  type: central_complex
+  params:
+    neuron_count: 4096
+    output_dim: 32
+
+policy:
+  hidden_sizes: [64, 64]
+  activation: tanh
+  normalize_features: true
+  init_log_std: -1.2  # the lap teacher's; caps the loaded log std (warm_start's ceiling)
+  # Throttle starts at +0.4 and brake at -0.6 (clipped to 0 most of the time), so the
+  # untrained car pulls away. Zeros left it parked: every 20k-step episode stalled.
+  init_action_mean: [0.0, 0.4, -0.6]
+
+env:
+  type: assetto_corsa   # scripts/ac_env_server.py next to AC, in AC's desktop session
+  max_steps: 15000      # 5 minutes at 50 Hz, as on the practice track
+  params:
+    host: 127.0.0.1
+    port: 2351
+    track: ks_silverstone-gp
+    car: ks_ferrari_sf70h
+    # Off track is AC's own tyre count: three tyres out ends the episode (the default 0.5).
+    # A reset leaves the car where it stopped. On Nov 30, 2026 the warm-started policy crashed
+    # 25-30 m after every reset, so nearly every drive of three updates was the same corner.
+    # So the teacher drives the car on before each training episode. Moves are real time: 50-600 m
+    # at half speed took ~18 s against 2-8 s drives. The teacher laps AC at 0.75 (157 s, no tyre out).
+    relocate: {min_m: 50.0, max_m: 250.0, speed_fraction: 0.75}
+    # The teacher's track, on the AC PC. Its steering uses the MuJoCo car's lock: match_mujoco
+    # makes AC's steering answer like that car's.
+    borders_csv: C:/formula-fly-ac/assetto_corsa_gym/assetto_corsa_gym/AssettoCorsaConfigs/tracks/ks_silverstone-gp.csv
+    match_mujoco: true  # what the MuJoCo camera sees, and pedals and steering that answer like its car
+    # Back to AC's own picture in stages, each once the fly laps in the last (Dec 2, 2026). Stage 1:
+    # AC's sky and the trees and buildings against it, which MuJoCo's frames have and the plain
+    # track hid; logs/plain_parts.txt on the AC PC tells scripts/ac_view_app to show them. All of
+    # it at once (1.0) and the fly drove 11 m a drive, at 0.25 it stalled within ~200 m, at 0 (the
+    # same weather) it drove as before: the stands by the track move fast in the top half of its
+    # view, where MuJoCo's sky is empty. So it fades in from 0.1, raised as the fly copes: at 0.1 it
+    # lapped 10, 18 and 22 times in 4 h segments (Dec 2-3, 2026).
+    ac_sky: 0.2
+    driver_file: logs/driver.txt  # who is driving, for the AC PC's popup
+    # Half the drives start before Stowe and Vale (centreline metres; AC's lap distance is ~65 m
+    # less here). On Dec 1, 2026, 1 of 61 drives that reached Vale got through it, and each reset
+    # put the car past it. scripts/ac_view_app moves the car there. By Dec 2 Vale failed 73% of
+    # arrivals and Copse (AC lap ~2,900 m, 239 -> 130 km/h) 21%, every other spot <= 4%; a zone
+    # is drawn uniformly, so Vale is listed twice for two thirds of these starts.
+    start_focus: {share: 0.5, zones: [[4600.0, 5150.0], [4600.0, 5150.0], [2300.0, 2700.0]]}
+    move_file: logs/move.txt
+    # A lap is one track length from wherever the drive starts: from the line, a mid-lap start
+    # had to drive up to two laps' distance before one counted, more than a rollout holds.
+    start_on_crossing: false
+    # The lap teacher's share. In AC a whole teacher drive filled the rollout and was a third of
+    # the steps (Nov 30, 2026), so it hands the car back after 30 s.
+    teacher_drive: {share: 0.04, max_steps: 1500}
+    teacher_weights: {brake: 5.0}  # the lap teacher's
+    # One step more than 5 ticks (100 ms, the default) behind AC ended 61 of 376 uniform drives on
+    # Dec 2, 2026; hiccups of 6-25 ticks were 42 in 6 h, PPO updates always over 25.
+    max_missed_ticks: 25
+    stall_speed_mps: 8.3  # v5's slow rule: under 30 km/h for stall_s ends the episode
+    # 8 s, not MuJoCo's 3 s: AC launches are slower, and the warm-started policy needs time
+    # to adapt to AC's frames before it finds enough throttle to launch the SF70H.
+    stall_s: 8.0
+    # v5's reward, built by the same builder as the practice track's.
+    reward:
+      type: lap_time
+      target_lap_time_s: 105.0
+      pace_cap: 2.0
+      pace_floor: 0.0
+      crash_penalty_m: 18.0
+      lap_bonus_m: 500.0  # the lap teacher's last segment
+      scale: 0.01
+
+# The lap teacher's PPO and teacher settings (runs/lap_teacher_20261106/recipe.yaml): its first
+# teacher weights, 2.0 and 0.5, because AC's frames are new to this policy. The last MuJoCo
+# segments had halved them. Every PPO update is a real-time gap that ends the AC episode,
+# so the rollout caps a drive's length. 8192 steps (2.7 min) covered 5.0-5.6 km at the fly's
+# 110-135 km/h (Dec 2, 2026), short of the 5,804 m lap, so 16384 (5.5 min); 64 minibatches keep
+# them 256 steps. Under scripts/coach_loop.py, --num-envs 1 --steps-per-env 16384 sets the same.
+ppo:
+  rollout_steps: 16384
+  minibatches: 64
+  epochs: 10
+  learning_rate: 2.0e-5  # the lap teacher's
+  anneal_learning_rate: true
+  # 0.99 is a 2 s horizon (1 / (1 - gamma) = 100 steps at 50 Hz). Braking from 300 to
+  # 100 km/h takes ~1.3 s and 78 m, and the crash it avoids lands after the turn-in, 2-3 s
+  # after the brake point: 0.99 weights a crash 150 steps away by 0.22. 0.997 is a 333-step
+  # (6.7 s, ~400 m at target pace) horizon that weights it by 0.64, enough to see a braking
+  # zone and the corner after it without stretching credit assignment over a whole lap.
+  gamma: 0.997
+  gae_lambda: 0.98
+  clip_coef: 0.2
+  clip_value_loss: true
+  entropy_coef: 0.001  # v6: keeps entropy from collapsing
+  value_coef: 0.5
+  max_grad_norm: 0.5
+  normalize_advantages: true
+  target_kl: 0.0075  # the lap teacher's
+  teacher_coef: 2.0
+  teacher_steer_coef: 0.5
+  teacher_speed_fraction: 0.75
+  teacher_lookahead_s: 0.6
+
+# Evaluation runs in real time and moves the car (the training episode it interrupts ends).
+# Every 25 updates as in the lap teacher: ~205k steps (68 min) apart, up to env.max_steps.
+eval:
+  every_updates: 25
+  episodes: 1
+  max_steps: null
+  record_video: false
+
+logging:
+  wandb:
+    enabled: false      # CSV is always written; this only adds a W&B mirror
+    project: formula-fly
+    entity: null
+    mode: online
+    tags: []
+  # Every 5 updates (82k steps, ~27 min at 16384-step rollouts), as in the lap teacher. ~2.6 MB each.
+  checkpoint_every_updates: 5

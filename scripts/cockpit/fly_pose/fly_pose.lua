@@ -15,6 +15,12 @@
 -- Not applied: the wheel. The car's own steer.ksanim already turns the arm bones, and so the
 -- front legs, with the car's real steering, which is the policy's steer.
 --
+-- In a replay there is no live brain. If TRACK exists (scripts/cockpit/replay_pose_track.py
+-- writes it from the filmed drive), the pose shown is the one the fly had where the replayed
+-- car is on the track, instead of the UDP pose. A line is "spline, 8 angles": the car's
+-- splinePosition from which the pose shows, counted on past 1 over the line so it only rises,
+-- then the datagram's angles. By place, because counted replay frames drift.
+--
 -- CSP API used (acc-lua-sdk, lib_scene.lua and ac_matrices.d.lua): ac.findNodes('carRoot:0'),
 -- :findNodes, :getTransformationRaw, :getParent, :getWorldTransformationRaw, :setVisible,
 -- :storeCurrentTransformation, mat4x4.rotation, mat4x4:mul. UDP is LuaSocket, shipped with
@@ -25,6 +31,8 @@ local socket = require('shared/socket')
 
 local PORT = 9871          -- pose_stream.DEFAULT_PORT
 local STALE_SECONDS = 1.0  -- no pose for this long: put the bones back
+local TRACK = 'C:/Users/student/formula-fly-ac-lap/logs/film/replay_pose.csv'
+local PARKED_KMH = 1       -- a replayed car slower than this is standing: the fly rests
 
 -- Calibration, checked in the game (docs/fly-driver.md, "What to check in the game"):
 local HEAD_SIGN = -1       -- +yaw must turn the head to the driver's right
@@ -47,6 +55,7 @@ udp:settimeout(0)
 
 local pose, lastSeq, packets, lastPacket = nil, nil, 0, -math.huge
 local joints, antennae = nil, nil  -- found once the car's driver is in the scene
+local track, trackRow, wasReplay, posed = nil, 0, false, false
 
 local function decode(datagram)
   local tokens = {}
@@ -120,6 +129,35 @@ local function restore()
   for _, joint in ipairs(joints) do joint.node:getTransformationRaw():set(joint.base) end
 end
 
+local function loadTrack()
+  local rows = {}
+  for line in io.load(TRACK, ''):gmatch('[^\r\n]+') do
+    local values = {}
+    for value in line:gmatch('[^,]+') do values[#values + 1] = tonumber(value) end
+    if #values == 1 + #FIELDS then  -- not the header, whose names are not numbers
+      local row = { at = values[1] }
+      for i, name in ipairs(FIELDS) do row[name] = values[i + 1] end
+      rows[#rows + 1] = row
+    end
+  end
+  return #rows > 0 and rows or nil
+end
+
+-- The last row at or before the car's place. The rows start a metre before the drive did and
+-- cover one lap, so a place before the first row is past the line: a lap on.
+local function replayPose(car)
+  if not track or car.speedKmh < PARKED_KMH then return nil end
+  local at = car.splinePosition
+  if at < track[1].at then at = at + 1 end
+  local low, high = 1, #track
+  while low < high do
+    local middle = math.ceil((low + high) / 2)
+    if track[middle].at <= at then low = middle else high = middle - 1 end
+  end
+  trackRow = low
+  return track[low]
+end
+
 function script.update(dt)
   while true do
     local datagram = udp:receive()
@@ -136,11 +174,17 @@ function script.update(dt)
   antennae:setVisible(ac.getSim().cameraMode ~= ac.CameraMode.Cockpit)
 
   local car = ac.getCar(0)
-  if pose == nil or os.preciseClock() - lastPacket > STALE_SECONDS then
-    if pose ~= nil then restore(); pose = nil end
+  if pose ~= nil and os.preciseClock() - lastPacket > STALE_SECONDS then pose = nil end
+  local replay = ac.getSim().isReplayActive
+  if replay and not wasReplay then track = io.fileExists(TRACK) and loadTrack() or nil end
+  wasReplay = replay
+  local shown = replay and replayPose(car) or pose
+  if shown == nil then
+    if posed then restore(); posed = false end
     return
   end
-  for _, joint in ipairs(joints) do apply(joint, pose[joint.field], car) end
+  for _, joint in ipairs(joints) do apply(joint, shown[joint.field], car) end
+  posed = true
   if HOLD_DRIVER_MODEL and ac.updateDriverModel then ac.updateDriverModel(0, true) end
 end
 
@@ -152,7 +196,10 @@ function windowMain(dt)
       pose.head_yaw, pose.throttle, pose.brake))
     ui.text(string.format('wings %.1f %.1f  antennae %+.1f %+.1f', pose.wing_left,
       pose.wing_right, pose.antenna_left, pose.antenna_right))
-  else
+  elseif not posed then
     ui.text('no live pose: bones at rest')
+  end
+  if wasReplay and track then
+    ui.text(string.format('replay: pose %d of %d%s', trackRow, #track, posed and '' or ', parked'))
   end
 end

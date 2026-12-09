@@ -222,6 +222,13 @@ Each `act` or `step` sends one pose to UDP port 9871. Open **Fly Pose** in the g
 bar to see poses arriving. With no pose for a second, the bones go back to rest, except the
 head, which keeps its fixed pitch so the fly still looks ahead.
 
+### In a replay
+
+A replay has no live brain. With `logs/film/replay_pose.csv` on the game box
+(`scripts/cockpit/replay_pose_track.py` writes it from a filmed drive), the app shows the pose the
+fly had where the replayed car is on the track, in place of the UDP pose. See
+[assetto-corsa-training.md](assetto-corsa-training.md), "Filming the fly's laps".
+
 ### What to check in the game
 
 1. The Fly Pose window counts poses and says "fly bones and hinges found". If it waits for
@@ -253,6 +260,8 @@ head, which keeps its fixed pitch so the fly still looks ahead.
 pytest tests/cockpit tests/scripts/test_install_fly_driver.py
 ```
 
+For the replay they cover which frame each step of the re-run sees, poses equal to the live
+stream's, and finding a pose by place: past the line, and parked at the start.
 For #26 they cover the hinge nodes (each wing and antenna on its own node at its joint,
 x along the joint axis, a positive wing angle spreading the wing, the rest pose unchanged),
 the pose's limits, the steer sign, the pedals and their pivots at the fly's hind ankles, a head that follows a

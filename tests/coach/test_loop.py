@@ -11,7 +11,9 @@ import pytest
 
 torch = pytest.importorskip("torch")
 
+from fly_driver.coach import loop  # noqa: E402
 from fly_driver.coach.loop import SegmentPlan, promote_segment_best, segment_config  # noqa: E402
+from fly_driver.training import EnvConfig, EyeConfig, PPOConfig, TrainConfig  # noqa: E402
 
 
 def _plan(tmp_path: Path) -> SegmentPlan:
@@ -149,3 +151,23 @@ def test_the_digest_leaves_teacher_drives_out(tmp_path: Path) -> None:
     assert digest.seeds[0]["laps"] == 0
     assert digest.seeds[0]["teacher_drives"] == 1
     assert "Teacher drives" in format_digest(digest)
+
+
+def test_a_segment_past_its_budget_is_stopped(tmp_path: Path) -> None:
+    """The trainer is killed at the budget on Linux and on Windows (the AC PCs, GH-29)."""
+    config_path = tmp_path / "segment.yaml"
+    TrainConfig(
+        name="endless",
+        output_dir=str(tmp_path),
+        seeds=(0,),
+        total_env_steps=10**9,
+        device="cpu",
+        eye=EyeConfig(type="pixels", params={"downsample": 8}),
+        env=EnvConfig(type="dummy", max_steps=40),
+        ppo=PPOConfig(rollout_steps=64, minibatches=4, epochs=1),
+    ).to_yaml(config_path)
+    started = time.monotonic()
+
+    assert loop._train_segment(config_path, 20.0, tmp_path / "segment.log") is None
+    assert time.monotonic() - started < 80.0
+    assert (tmp_path / "endless" / "seed_0" / "episodes.csv").exists()  # it really trained

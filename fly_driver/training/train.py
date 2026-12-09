@@ -279,7 +279,7 @@ def train_seed(
 
     seed_everything(seed)
     device = resolve_device(config.device)
-    if config.num_envs > 1:
+    if config.num_envs > 1 or config.ppo.uses_teacher:  # only that trainer has the teacher
         return _train_seed_vectorized(config, seed, run_dir, device=device, progress=progress)
     env = build_env(config.env, training=True)
     try:
