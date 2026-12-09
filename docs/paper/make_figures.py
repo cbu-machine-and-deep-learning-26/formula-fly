@@ -122,7 +122,7 @@ def campaign(drives: pd.DataFrame) -> None:
     top.text(
         drives.hours.max() * 0.66,
         3,
-        "grey: each drive from a random start\n" "blue: rolling median of 25 drives",
+        "grey: each drive from a random start\nblue: rolling median of 25 drives",
         color=INK2,
         fontsize=7,
     )

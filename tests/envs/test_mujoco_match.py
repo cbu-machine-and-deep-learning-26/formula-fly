@@ -202,7 +202,9 @@ def test_ac_sky_keeps_acs_sky_and_what_stands_against_it(match: MujocoMatch) -> 
     assert np.array_equal(seen[48:], match.view(frame)[48:])  # the ground is matched as before
     assert not np.array_equal(match.view(frame)[:48], frame[:48])  # off by default
     half = MujocoMatch(ac_sky=0.5).view(frame)[:47].astype(int)
-    expected = np.rint(mujoco_sky[:47, None] + 0.5 * (frame[:47].astype(int) - mujoco_sky[:47, None]))
+    expected = np.rint(
+        mujoco_sky[:47, None] + 0.5 * (frame[:47].astype(int) - mujoco_sky[:47, None])
+    )
     assert np.abs(half[sky] - expected[sky]).max() <= 1  # faded in
     with pytest.raises(ValueError, match="ac_sky must be in"):
         MujocoMatch(ac_sky=1.5)
