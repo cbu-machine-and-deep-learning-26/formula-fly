@@ -1,0 +1,30 @@
+[2026-11-08 04:33:17] network_view:122 Initialized network view at /lab/home/jrussell/formula-fly/.cache/flyvis/results/flow/0000/000
+[2026-11-08 04:33:17] logging_utils:23 epe not in /lab/home/jrussell/formula-fly/.cache/flyvis/results/flow/0000/000/validation, but 'loss' is. Falling back to 'loss'. You can rerun the ensemble validation to make appropriate recordings of the losses.
+[2026-11-08 04:33:23] network:222 Initialized network with NumberOfParams(free=734, fixed=2959) parameters.
+[2026-11-08 04:33:23] chkpt_utils:36 Recovered network state.
+normal seed 0:   6289 m  start ?  end time at s=4152
+normal seed 1:   6368 m  start ?  end time at s=3494
+normal seed 2:   6490 m  start ?  end time at s=2143
+normal seed 3:   6307 m  start ?  end time at s=924
+normal seed 4:   6296 m  start ?  end time at s=74  LAP
+normal seed 5:   6313 m  start ?  end time at s=5165
+normal seed 6:   3752 m  start ?  end stall at s=1033
+normal seed 7:   6322 m  start ?  end time at s=4115
+normal seed 8:   6189 m  start ?  end time at s=2227
+normal seed 9:   6259 m  start ?  end time at s=5495
+normal seed 10:   6456 m  start ?  end time at s=311  LAP
+normal seed 11:   6165 m  start ?  end time at s=1035
+NORMAL mean 6101 m over 12 drives
+Exception ignored in: <function Renderer.__del__ at 0x750c590d2520>
+Traceback (most recent call last):
+  File "/lab/home/jrussell/formula-fly/.venv-x86/lib/python3.12/site-packages/mujoco/rendering/classic/renderer.py", line 349, in __del__
+  File "/lab/home/jrussell/formula-fly/.venv-x86/lib/python3.12/site-packages/mujoco/rendering/classic/renderer.py", line 338, in close
+  File "/lab/home/jrussell/formula-fly/.venv-x86/lib/python3.12/site-packages/mujoco/egl/__init__.py", line 132, in free
+  File "/lab/home/jrussell/formula-fly/.venv-x86/lib/python3.12/site-packages/OpenGL/error.py", line 230, in glCheckError
+OpenGL.raw.EGL._errors.EGLError: <exception str() failed>
+Exception ignored in: <function GLContext.__del__ at 0x750c590d1ee0>
+Traceback (most recent call last):
+  File "/lab/home/jrussell/formula-fly/.venv-x86/lib/python3.12/site-packages/mujoco/egl/__init__.py", line 139, in __del__
+  File "/lab/home/jrussell/formula-fly/.venv-x86/lib/python3.12/site-packages/mujoco/egl/__init__.py", line 132, in free
+  File "/lab/home/jrussell/formula-fly/.venv-x86/lib/python3.12/site-packages/OpenGL/error.py", line 230, in glCheckError
+OpenGL.raw.EGL._errors.EGLError: <exception str() failed>

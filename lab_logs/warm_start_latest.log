@@ -1,0 +1,19 @@
+Thu Nov  5 14:14:28 PST 2026 watching runs/lap_teacher_20261105_fallback/coach_loop.jsonl from segment_end #1
+Thu Nov  5 15:56:49 PST 2026 segment 1 set a record; copied to best_record/
+Thu Nov  5 15:56:51 PST 2026 next warm start: runs/lap_teacher_20261105_fallback_s1/seed_0 update 2000
+Thu Nov  5 17:45:15 PST 2026 segment 2 set a record; copied to best_record/
+Thu Nov  5 17:45:15 PST 2026 next warm start: runs/lap_teacher_20261105_fallback_s2/seed_0 update 1990
+Thu Nov  5 19:29:39 PST 2026 segment 3 set a record; copied to best_record/
+Thu Nov  5 19:29:39 PST 2026 next warm start: runs/lap_teacher_20261105_fallback_s3/seed_0 update 1970
+Thu Nov  5 21:14:33 PST 2026 segment 4 set a record; copied to best_record/
+Thu Nov  5 21:14:33 PST 2026 next warm start: runs/lap_teacher_20261105_fallback_s4/seed_0 update 1900
+Thu Nov  5 23:00:57 PST 2026 segment 5 set a record; copied to best_record/
+Thu Nov  5 23:00:57 PST 2026 next warm start: runs/lap_teacher_20261105_fallback_s5/seed_0 update 1920
+Fri Nov  6 00:31:16 PST 2026 segment 6 set a record; copied to best_record/
+Fri Nov  6 00:31:16 PST 2026 next warm start: runs/lap_teacher_20261105_fallback_s6/seed_0 update 1770
+Fri Nov  6 00:33:43 PST 2026 watching runs/lap_teacher_20261105_fallback/coach_loop.jsonl; 6 records so far
+Fri Nov  6 02:01:05 PST 2026 new record ("score": 4252.808427818749); copied to best_record/
+Fri Nov  6 05:01:13 PST 2026 new record ("score": 4502.12103151312); copied to best_record/
+Fri Nov  6 06:31:38 PST 2026 new record ("score": 4902.376336087173); copied to best_record/
+Fri Nov  6 08:02:01 PST 2026 new record ("score": 5236.94647350031); copied to best_record/
+Fri Nov  6 09:31:25 PST 2026 new record ("score": 5399.516008951877); copied to best_record/
