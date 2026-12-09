@@ -269,6 +269,18 @@ end
 -- replay and writes every 33rd frame's place and speed to SCAN; "id seek N" moves to frame N.
 -- "id play N" plays from frame N in real time by moving the replay each frame (a seek after the
 -- scan stays paused), "id stop" stops it. Runs in pcall.
+--
+-- While it plays, each update's time, frame, engine, pedals, speed, camera and place are kept, and
+-- "stop" writes them to PLAYED: the film's engine sound is made from them.
+--
+-- Cameras on the fly in the seat (docs/fly-driver.md). "id carcam N" is the car's Nth F6 camera
+-- (ac.CameraMode.Car, ac.setCurrentCarCamera), which AC itself fixes to the car, so it does not
+-- fall behind at speed as a grabbed camera does. "id flycam x,y,z" or "x,y,z,fov" moves F6 camera 0
+-- to look at the fly's head from that many metres to its side, above and ahead of it
+-- (ac.accessCarCamera: acc-lua-sdk, common/ac_car_control.lua and lib_carcameradef.lua). "id orbit
+-- S" circles the head once in S seconds and "id pushin S" closes in on it from ahead, with a
+-- grabbed camera (ac.grabCamera, common/ac_gameplay.lua): for the paused start, where the car
+-- stands and the lag does not show. The shot holds its last view until another camera command.
 local REPLAY = LOGS .. 'replay.txt'
 -- The replay keeps the car hidden (and inactive) as the fly drove it, so each replayed frame shows
 -- it again (Dec 3, 2026).
@@ -278,22 +290,142 @@ local scanAt, scanRows = nil, nil
 -- AC's replay frames a second at QUALITY LEVEL=3 ("~30Hz"), measured on Dec 3, 2026.
 local PLAY_RATE = 33.37
 local playFrom, playT = nil, 0
+local PLAYED = LOGS .. 'replay_play.csv'
+local played = nil
+-- Shots of the fly's head, taken to be the driver's eyes: metres from it for the orbit, from and
+-- to for the push-in, metres above it, and the field of view in degrees.
+-- 0.9 m up looks down into the cockpit: the fly sits low and the bodywork hides it from eye height.
+local ORBIT_M, PUSH_FROM_M, PUSH_TO_M, SHOT_UP_M, SHOT_FOV = 2.5, 7, 1.4, 0.9, 40
+-- "id glow A" multiplies the fly's ambient and diffuse light by A for filming: its flat dark
+-- colours vanish in the cockpit's shade. In memory only; 1 is the model as built.
+local glowMeshes = -1
+local carCamera, shot = nil, nil
+
+local function endShot()
+  if shot then shot.camera:dispose() end
+  shot = nil
+end
+
+-- Round the head by `turns` while the distance goes from `from` to `to`, in `seconds`.
+local function startShot(seconds, turns, from, to)
+  if not seconds or seconds <= 0 then error('a shot needs its seconds') end
+  endShot()
+  local camera, failure = ac.grabCamera('fly_view shot')
+  if not camera then error(failure) end
+  carCamera = nil
+  shot = { camera = camera, t = 0, seconds = seconds, turns = turns, from = from, to = to }
+end
+
+-- F6 camera 0 at (x, y, z) metres to the side of, above and ahead of the fly's head, looking at
+-- it. In memory only: the car's own camera is back when AC restarts.
+local function aimCarCamera(x, y, z, fov)
+  if not (x and y and z) or x * x + y * y + z * z == 0 then error('flycam needs x,y,z') end
+  local camera, eyes = ac.accessCarCamera(0), ac.getCar(0).driverEyesPosition
+  if not camera then error('the car has no F6 camera') end
+  local at = camera.transform
+  -- A car camera's look faces backwards (lib_carcameradef.lua): from the head to the camera.
+  -- Side and up keep the handedness of the matrix AC made.
+  local handed = at.up:clone():cross(at.look):dot(at.side) < 0 and -1 or 1
+  local look = vec3(x, y, z):normalize()
+  -- From straight overhead the picture's top is the car's nose.
+  local above = math.abs(look.y) > 0.99 and vec3(0, 0, 1) or vec3(0, 1, 0)
+  local side = above:cross(look):normalize() * handed
+  at.position = vec3(eyes.x + x, eyes.y + y, eyes.z + z)
+  at.look, at.side, at.up = look, side, look:clone():cross(side) * handed
+  if fov then camera.fov = fov end
+end
+
+-- Runs in pcall, on the updates of a play, a camera change or a shot.
+local function film(sim, car, dt)
+  if playFrom and sim.isReplayActive then
+    local camera, position = ac.getCameraPosition(), car.position
+    played[#played + 1] = string.format(
+      '%.3f,%d,%.0f,%d,%.3f,%.3f,%.1f,%s,%.6f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f', playT,
+      sim.replayCurrentFrame, car.rpm, car.gear, car.gas, car.brake, car.speedKmh,
+      tostring(sim.cameraMode), car.splinePosition, camera.x, camera.y, camera.z, position.x,
+      position.y, position.z)
+  end
+  if carCamera then
+    -- The mode first and the camera on a later update, until both read back.
+    if sim.cameraMode ~= ac.CameraMode.Car then
+      ac.setCurrentCamera(ac.CameraMode.Car)
+    elseif sim.carCameraIndex ~= carCamera then
+      ac.setCurrentCarCamera(carCamera)
+    else
+      carCamera = nil
+    end
+  end
+  if shot then
+    shot.t = math.min(shot.t + dt, shot.seconds)
+    local done = math.smoothstep(shot.t / shot.seconds)
+    local angle, away = 2 * math.pi * shot.turns * done, shot.from + (shot.to - shot.from) * done
+    local head = car.bodyTransform:transformPoint(car.driverEyesPosition)
+    local from = head + (car.look * math.cos(angle) + car.side * math.sin(angle)) * away
+      + car.up * SHOT_UP_M
+    shot.camera.transform.position = from
+    shot.camera.transform.look = head - from
+    shot.camera.transform.up = vec3(0, 1, 0)
+    shot.camera.fov = SHOT_FOV
+  end
+end
+
+-- Runs in pcall, only while filming: the F6 camera, whether the fly's head (the helmet object,
+-- which cars hide in the cockpit camera) is drawn, and the rows a play has kept.
+local function filmState(sim, car)
+  return string.format('car_camera=%d of %d head=%s played=%d glow=%d', sim.carCameraIndex,
+    car.carCamerasCount, tostring(replayCar:findAny('DRIVER:HELMET'):isActive()),
+    played and #played - 1 or 0, glowMeshes)
+end
 
 local function replay()
   if not io.fileExists(REPLAY) then return end
   local id, what, value = io.load(REPLAY, ''):match('^(%S+) (%S+) ?(%S*)')
   if not id or id == replayed then return end
   replayed = id
+  if active and (what == 'carcam' or what == 'flycam' or what == 'orbit' or what == 'pushin') then
+    error('not while the fly drives: its view holds the cockpit camera')
+  end
   if what == 'stop' then
     playFrom = nil
+    if played then io.save(PLAYED, table.concat(played, '\n')) end
+    played = nil
   elseif what == 'play' then
     replayCar = ac.findNodes('carRoot:0')
     scanAt, playFrom, playT = nil, tonumber(value), 0
+    played = { 'seconds,frame,rpm,gear,gas,brake,speed_kmh,camera_mode,spline,'
+      .. 'camera_x,camera_y,camera_z,car_x,car_y,car_z' }
   elseif what == 'off' then
-    replayCar, playFrom = nil, nil
+    endShot()
+    replayCar, playFrom, carCamera = nil, nil, nil
     replayResult = tostring(ac.tryToToggleReplay(false))
   elseif what == 'cam' then
+    endShot()
+    carCamera = nil
     ac.setCurrentCamera(tonumber(value))
+  elseif what == 'carcam' then
+    local index = tonumber(value)
+    if not index or index < 0 or index >= ac.getCar(0).carCamerasCount then
+      error('no F6 camera ' .. value)
+    end
+    endShot()
+    carCamera = index
+  elseif what == 'flycam' then
+    local x, y, z, fov = value:match('^([^,]+),([^,]+),([^,]+),?(.*)$')
+    aimCarCamera(tonumber(x), tonumber(y), tonumber(z), tonumber(fov))
+    endShot()
+    carCamera = 0
+  elseif what == 'orbit' then
+    startShot(tonumber(value), 1, ORBIT_M, ORBIT_M)
+  elseif what == 'pushin' then
+    startShot(tonumber(value), 0, PUSH_FROM_M, PUSH_TO_M)
+  elseif what == 'glow' then
+    local level = tonumber(value)
+    if not level then error('glow needs a number') end
+    -- Every fly material is FLY_<flybody colour> (scripts/cockpit/build_fly_driver_fbx.py).
+    local meshes = ac.findNodes('carRoot:0'):findMeshes('material:FLY_?')
+    meshes:setMaterialProperty('ksAmbient', 0.5 * level)
+    meshes:setMaterialProperty('ksDiffuse', 0.5 * level)
+    glowMeshes = meshes:size()
   elseif what == 'drivable' then
     ac.setCurrentDrivableCamera(tonumber(value))
   elseif what == 'scan' then
@@ -368,6 +500,14 @@ function script.update(dt)
     replayCar:setVisible(true)
     ac.setCarActive(0, true)
   end
+  if playFrom or carCamera or shot then
+    local filmOk, filmFailure = pcall(film, sim, car, dt)
+    if not filmOk then
+      replayResult = tostring(filmFailure):gsub('%s+', '_')
+      carCamera = nil
+      endShot()
+    end
+  end
 
   untilCheck = untilCheck - dt
   if untilCheck <= 0 then
@@ -415,10 +555,15 @@ function script.update(dt)
   if untilState <= 0 then
     untilState = 2
     local forward, up, side, pitch = placed(car)
+    local filming = 'film=off'
+    if replayCar then
+      local filmOk, text = pcall(filmState, sim, car)
+      filming = filmOk and text or 'film=' .. tostring(text):gsub('%s+', '_')
+    end
     io.save(STATE, string.format(
       'active=%s corrections=%d fov=%.2f camera_mode=%s now(forward=%.3f up=%.3f side=%.3f '
         .. 'pitch=%.2f) target(forward=%.3f up=%.3f pitch=%.2f) pitch_error=%.2f max_drift=%.3f speed_kmh=%.1f '
-        .. 'tc_mode=%s of %s abs_mode=%s of %s gear=%s replay=%s frame=%d of %d replay_result=%s '
+        .. 'tc_mode=%s of %s abs_mode=%s of %s gear=%s replay=%s frame=%d of %d replay_result=%s %s '
         .. 'plain=%s edges=%d missed=%d edge_missed=%d hidden=%d plain_error=%s time=%02d:%02d mult=%g '
         .. 'physics=%s moved=%s move_error=%s',
       tostring(active), corrections, ac.getCameraFOV(), tostring(sim.cameraMode), forward, up,
@@ -427,6 +572,7 @@ function script.update(dt)
       car.speedKmh, tostring(car.tractionControlMode), tostring(car.tractionControlModes),
       tostring(car.absMode), tostring(car.absModes), tostring(car.gear),
       tostring(sim.isReplayActive), sim.replayCurrentFrame, sim.replayFrames, replayResult,
+      filming,
       tostring(strips ~= nil), strips and #rows or 0, missed, edgeMissed, #hidden, plainError,
       sim.timeHours, sim.timeMinutes, sim.timeMultiplier, tostring(physics.allowed()),
       tostring(moved), moveError))

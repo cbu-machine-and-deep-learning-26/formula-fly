@@ -429,9 +429,38 @@ The fly drives a simplified view, so its laps are filmed from AC's replay in AC'
    `logs\replay_scan.csv`; `scripts/ac_find_replay_lap.py` finds the lap's frame; `<id> play <frame>`
    plays from there in real time; `<id> cam <ac.CameraMode>` and `<id> drivable <n>` change camera.
    Record AC's client area with ffmpeg gdigrab. The replay keeps the car hidden and inactive, as
-   it was while the fly drove; the app shows it again on each replayed frame.
+   it was while the fly drove; the app shows it again on each replayed frame. `<id> stop` ends the
+   play and writes `logs\replay_play.csv`: every update's seconds since `play`, replay frame, rpm,
+   gear, gas, brake, speed, camera mode, spline position, and the camera's and the car's world
+   position, for the film's engine sound.
 5. Put video.ini and race.ini back and run `lab\start.ps1`. Its view check needs the app's state
    line to end with `move_error=...`, so keep new fields before `plain=`.
+
+**The fly in the seat.** A replay has no live brain, so the fly driver ([fly-driver.md](fly-driver.md))
+would sit at rest. Before filming, `python scripts/cockpit/replay_pose_track.py <policy>` runs the
+checkpoint's eye and brain over the lap's frames again, on the CPU (about 5 minutes), and writes
+`logs\film\replay_pose.csv`: each step's pose, as the live stream would have sent it, with the
+spline position it shows from. The Fly Pose app reads the file when a replay starts and shows the
+pose for where the replayed car is; a car slower than 1 km/h is standing and the fly rests. It goes
+by place because counted frames drift: against the Dec 3 replay scan, place put the pose within
+25 ms on 95% of samples (98 ms at worst), and counting frames at 33.37 a second was 0.1 to 0.3 s out.
+The lap's frames are every 2nd step, so each is shown to the eye twice: the eye and brain then take
+as many 1/50 s steps as they did live. The re-run's steer follows the recorded one (r = 0.80, the
+drive having sampled its actions) and fits best with no shift. Past the end of the lap the place is
+the lap's start again, so the fly repeats what it did there.
+
+Cameras on the fly, also through `logs\replay.txt`:
+
+| Command | Camera |
+|---|---|
+| `carcam N` | the car's Nth F6 camera (`ac.CameraMode.Car`), which AC fixes to the car, so it does not fall behind at speed |
+| `flycam x,y,z` or `x,y,z,fov` | F6 camera 0 moved to look at the fly's head from x m to its side, y m above and z m ahead of it; in memory only |
+| `orbit S` | once round the fly's head in S seconds, 2.5 m off: a grabbed camera, for the paused start |
+| `pushin S` | from 7 m to 1.5 m ahead of the fly's head in S seconds, the same way |
+
+`cam N` and `off` release a shot. While filming, the state line has `car_camera=<n> of <count>
+head=<true or false> played=<rows>` before `plain=`. `head` is whether the fly's head, the object
+cars hide in the cockpit camera, is active: compare `cam 0` with `carcam N`.
 
 Gotchas: AC's own seek leaves playback paused once the scan has reached the end, hence `play`.
 AC's instant-replay rewind counts 30 frames a second but records about 33.4, and records nothing
