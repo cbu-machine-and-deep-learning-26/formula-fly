@@ -1,0 +1,188 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1500" height="1130" viewBox="0 0 1500 1130" font-family="Helvetica, Arial, sans-serif">
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#3b3b3b"/>
+    </marker>
+    <marker id="arrowT" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#b5651d"/>
+    </marker>
+    <marker id="arrowC" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#6b4fbb"/>
+    </marker>
+    <style>
+      .title { font-size: 30px; font-weight: 700; fill: #1d1d1d; }
+      .sub { font-size: 16px; fill: #555; }
+      .h { font-size: 17px; font-weight: 700; fill: #1d1d1d; }
+      .t { font-size: 14px; fill: #333; }
+      .s { font-size: 12.5px; fill: #555; }
+      .lab { font-size: 13px; font-weight: 700; letter-spacing: 1px; }
+      .edge { stroke: #3b3b3b; stroke-width: 2; fill: none; }
+      .teach { stroke: #b5651d; stroke-width: 2; fill: none; stroke-dasharray: 7 5; }
+      .coach { stroke: #6b4fbb; stroke-width: 2; fill: none; }
+    </style>
+  </defs>
+
+  <rect width="1500" height="1130" fill="#fbfaf7"/>
+  <text x="40" y="52" class="title">How the fly learns to drive</text>
+  <text x="40" y="80" class="sub">CBU lab, Nov 5-6 2026: one RTX 5090 (8 CPU cores), the coached loop with the training-only driving teacher</text>
+
+  <!-- Outer job box -->
+  <rect x="30" y="100" width="1440" height="1000" rx="18" fill="none" stroke="#9a9a9a" stroke-width="1.5" stroke-dasharray="4 4"/>
+  <text x="50" y="126" class="lab" fill="#777">SLURM GPU JOB · 24 h · cut into 1.5 h SEGMENTS (scripts/coach_loop.py)</text>
+
+  <!-- ===== Segment box ===== -->
+  <rect x="50" y="140" width="1000" height="700" rx="16" fill="#ffffff" stroke="#c9c9c9" stroke-width="1.5"/>
+  <text x="70" y="166" class="lab" fill="#2f6f8f">ONE SEGMENT · PPO TRAINING · ~1,500 env steps/s</text>
+
+  <!-- Tracks -->
+  <rect x="75" y="185" width="235" height="190" rx="12" fill="#e8f3f8" stroke="#2f6f8f" stroke-width="1.5"/>
+  <text x="92" y="212" class="h">8 practice tracks</text>
+  <text x="92" y="236" class="t">MuJoCo Silverstone, 5,887 m</text>
+  <text x="92" y="256" class="t">one worker process each</text>
+  <text x="92" y="276" class="t">car physics at 50 Hz</text>
+  <text x="92" y="302" class="s">starts: 70% anywhere on the lap,</text>
+  <text x="92" y="320" class="s">30% before T3 (x2), T5, T10</text>
+  <text x="92" y="338" class="s">(start_focus; not scored)</text>
+  <text x="92" y="358" class="s">evaluation: always from the grid</text>
+
+  <!-- Camera -->
+  <rect x="75" y="420" width="235" height="95" rx="12" fill="#e8f3f8" stroke="#2f6f8f" stroke-width="1.5"/>
+  <text x="92" y="447" class="h">Fly's-eye camera</text>
+  <text x="92" y="470" class="t">96×96 first-person frame</text>
+  <text x="92" y="490" class="t">the ONLY input the policy gets</text>
+  <path d="M192,375 L192,418" class="edge" marker-end="url(#arrow)"/>
+
+  <!-- Eye -->
+  <rect x="360" y="185" width="200" height="140" rx="12" fill="#eaf5ea" stroke="#3c8a3c" stroke-width="1.5"/>
+  <text x="377" y="212" class="h">flyvis eye</text>
+  <text x="377" y="236" class="t">FlyWire connectome,</text>
+  <text x="377" y="256" class="t">~45k neurons, frozen</text>
+  <text x="377" y="280" class="s">T4/T5 motion detectors</text>
+  <text x="377" y="298" class="s">→ 5,768 features</text>
+  <text x="377" y="316" class="s">batched on the GPU</text>
+
+  <!-- Brain -->
+  <rect x="600" y="185" width="200" height="140" rx="12" fill="#eaf5ea" stroke="#3c8a3c" stroke-width="1.5"/>
+  <text x="617" y="212" class="h">Central-complex</text>
+  <text x="617" y="232" class="h">brain</text>
+  <text x="617" y="256" class="t">4,096 neurons, trained</text>
+  <text x="617" y="316" class="s">wiring synthetic (not FlyWire)</text>
+  <text x="617" y="280" class="s">recurrent membrane state</text>
+  <text x="617" y="298" class="s">→ 32 outputs</text>
+
+  <!-- Policy -->
+  <rect x="840" y="185" width="190" height="140" rx="12" fill="#eaf5ea" stroke="#3c8a3c" stroke-width="1.5"/>
+  <text x="857" y="212" class="h">Policy head</text>
+  <text x="857" y="236" class="t">MLP 64×64, trained</text>
+  <text x="857" y="260" class="s">mean + noise (σ ≈ 0.3)</text>
+  <text x="857" y="278" class="s">→ steer, throttle, brake</text>
+  <text x="857" y="300" class="s">value head (critic)</text>
+
+  <path d="M310,467 C335,467 335,255 358,255" class="edge" marker-end="url(#arrow)"/>
+  <path d="M560,255 L598,255" class="edge" marker-end="url(#arrow)"/>
+  <path d="M800,255 L838,255" class="edge" marker-end="url(#arrow)"/>
+  <!-- actions back to car -->
+  <path d="M935,325 L935,370 Q935,390 915,390 L330,390 Q312,390 312,372" class="edge" marker-end="url(#arrow)"/>
+  <text x="560" y="410" class="s" fill="#333">controls drive the car</text>
+
+  <!-- Reward -->
+  <rect x="75" y="560" width="300" height="160" rx="12" fill="#fdf3e3" stroke="#c08a2b" stroke-width="1.5"/>
+  <text x="92" y="587" class="h">Reward (env computes it)</text>
+  <text x="92" y="611" class="t">+ metres gained × pace weight</text>
+  <text x="92" y="631" class="t">− 18 m per crash or stall</text>
+  <text x="92" y="651" class="t">+ 100 m per corner completed</text>
+  <text x="92" y="671" class="t">+ lap bonus</text>
+  <text x="92" y="697" class="s">Claude may tune these numbers</text>
+  <path d="M75,330 C38,330 38,640 73,640" class="edge" marker-end="url(#arrow)"/>
+  <text x="20" y="560" class="s" fill="#333" transform="rotate(-90 20 560)">reward each step</text>
+
+  <!-- PPO -->
+  <rect x="430" y="560" width="300" height="160" rx="12" fill="#eef0fb" stroke="#4a5bb5" stroke-width="1.5"/>
+  <text x="447" y="587" class="h">PPO update</text>
+  <text x="447" y="611" class="t">4,096 steps per update</text>
+  <text x="447" y="631" class="t">GAE advantages (γ 0.997, λ 0.98)</text>
+  <text x="447" y="651" class="t">clipped policy loss + value loss</text>
+  <text x="447" y="671" class="t">+ teacher loss  (below)</text>
+  <text x="447" y="697" class="s">trains brain + policy; eye stays frozen</text>
+  <path d="M375,640 L428,640" class="edge" marker-end="url(#arrow)"/>
+  <path d="M730,600 C800,600 900,500 900,328" class="edge" marker-end="url(#arrow)"/>
+  <text x="820" y="470" class="s" fill="#333">new weights</text>
+
+  <!-- Teacher -->
+  <rect x="770" y="560" width="260" height="260" rx="12" fill="#fbeee2" stroke="#b5651d" stroke-width="2"/>
+  <text x="787" y="587" class="h" fill="#7a3f0c">Driving teacher</text>
+  <text x="787" y="607" class="s" fill="#7a3f0c">TRAINING ONLY · never seen by the policy</text>
+  <text x="787" y="633" class="t">reads privileged car state:</text>
+  <text x="787" y="653" class="t">position, speed, lateral offset,</text>
+  <text x="787" y="673" class="t">heading</text>
+  <text x="787" y="699" class="t">steer: Stanley controller</text>
+  <text x="787" y="719" class="t">pedals: 75% of physics speed</text>
+  <text x="787" y="739" class="t">profile, 0.6 s ahead</text>
+  <text x="787" y="765" class="s">loss on the MEAN action: pedals x2.0</text>
+  <text x="787" y="783" class="s">(x5 where braking), steering x0.5</text>
+  <text x="787" y="805" class="s">drives 4% of episodes (not scored)</text>
+  <path d="M768,690 L732,690" class="teach" marker-end="url(#arrowT)"/>
+  <path d="M310,300 C560,450 700,520 768,600" class="teach" marker-end="url(#arrowT)"/>
+  <text x="520" y="470" class="s" fill="#b5651d">car state (privileged)</text>
+
+  <!-- ===== Between segments ===== -->
+  <rect x="1080" y="140" width="370" height="700" rx="16" fill="#ffffff" stroke="#c9c9c9" stroke-width="1.5"/>
+  <text x="1100" y="166" class="lab" fill="#6b4fbb">BETWEEN SEGMENTS</text>
+
+  <rect x="1105" y="185" width="320" height="105" rx="12" fill="#f3effc" stroke="#6b4fbb" stroke-width="1.5"/>
+  <text x="1122" y="212" class="h">Digest of the segment</text>
+  <text x="1122" y="236" class="t">where drives end, corner pass</text>
+  <text x="1122" y="256" class="t">rates, reward terms, PPO health</text>
+  <text x="1122" y="278" class="s">fly_driver/coach/digest.py</text>
+
+  <rect x="1105" y="320" width="320" height="110" rx="12" fill="#f3effc" stroke="#6b4fbb" stroke-width="2"/>
+  <text x="1122" y="347" class="h">Claude Opus 5.5 reviews</text>
+  <text x="1122" y="371" class="t">max effort, sees earlier reviews</text>
+  <text x="1122" y="391" class="t">proposes ≤ 2 knob changes each</text>
+  <text x="1122" y="413" class="s">~15 min per review at max effort</text>
+  <path d="M1265,290 L1265,318" class="coach" marker-end="url(#arrowC)"/>
+
+  <rect x="1105" y="460" width="320" height="95" rx="12" fill="#f3effc" stroke="#6b4fbb" stroke-width="1.5"/>
+  <text x="1122" y="487" class="h">Guardrails</text>
+  <text x="1122" y="511" class="t">bounds on every knob; crashing</text>
+  <text x="1122" y="531" class="t">must never pay more than slowing</text>
+  <path d="M1265,430 L1265,458" class="coach" marker-end="url(#arrowC)"/>
+
+  <rect x="1105" y="585" width="320" height="95" rx="12" fill="#f3effc" stroke="#6b4fbb" stroke-width="1.5"/>
+  <text x="1122" y="612" class="h">Next segment's recipe</text>
+  <text x="1122" y="636" class="t">first accepted proposal, unless a</text>
+  <text x="1122" y="656" class="t">person drops in override.yaml</text>
+  <path d="M1265,555 L1265,583" class="coach" marker-end="url(#arrowC)"/>
+
+  <rect x="1105" y="710" width="320" height="110" rx="12" fill="#f3effc" stroke="#6b4fbb" stroke-width="1.5"/>
+  <text x="1122" y="737" class="h">Checkpoints</text>
+  <text x="1122" y="761" class="t">best 50-drive window → best_record/</text>
+  <text x="1122" y="781" class="t">every lap's weights saved</text>
+  <text x="1122" y="805" class="t">next segment starts from the last</text>
+
+  <!-- loop arrows between segment and coach -->
+  <path d="M1050,230 L1103,230" class="coach" marker-end="url(#arrowC)"/>
+  <text x="1052" y="220" class="s" fill="#6b4fbb">drives</text>
+  <path d="M1103,640 C1070,640 1070,560 1032,540" class="coach" marker-end="url(#arrowC)"/>
+  <text x="1040" y="610" class="s" fill="#6b4fbb">recipe</text>
+  <path d="M1103,780 C1060,780 1060,860 800,860 C620,860 580,800 580,722" class="coach" marker-end="url(#arrowC)"/>
+  <text x="640" y="878" class="s" fill="#6b4fbb">warm start: brain + policy weights for the next segment</text>
+
+  <!-- ===== Bottom legend / status ===== -->
+  <rect x="50" y="900" width="1400" height="180" rx="16" fill="#ffffff" stroke="#c9c9c9" stroke-width="1.5"/>
+  <text x="70" y="928" class="lab" fill="#444">RESULT (Nov 6, 08:30)</text>
+  <text x="70" y="958" class="t">~550 laps by the policy from fly vision alone (first at 21:50 Nov 5). Best 50-drive window 5,400 m (team record before: 1,323 m). ~1 lap per 10 drives.</text>
+  <text x="70" y="984" class="t">Corner pass rates now: T1 93% · T5 88% · T8 95% · T10 (Vale) 79% · T3 58%. Fastest lap 155.7 s; median 174.6 s; the teacher alone laps in 152.7 s.</text>
+
+  <line x1="70" y1="1010" x2="110" y2="1010" class="edge"/>
+  <text x="120" y="1015" class="s">data / control flow</text>
+  <line x1="290" y1="1010" x2="330" y2="1010" class="teach"/>
+  <text x="340" y="1015" class="s">training-only teacher (privileged; absent at test time)</text>
+  <line x1="700" y1="1010" x2="740" y2="1010" class="coach"/>
+  <text x="750" y="1015" class="s">Claude review loop between segments</text>
+  <rect x="70" y="1035" width="18" height="14" fill="#eaf5ea" stroke="#3c8a3c"/>
+  <text x="96" y="1047" class="s">the fly (what's being trained or studied)</text>
+  <rect x="400" y="1035" width="18" height="14" fill="#e8f3f8" stroke="#2f6f8f"/>
+  <text x="426" y="1047" class="s">simulator</text>
+  <text x="560" y="1047" class="s">At test time only the camera → eye → brain → policy path runs: the fly drives on vision alone.</text>
+</svg>
