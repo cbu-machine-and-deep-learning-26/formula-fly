@@ -50,9 +50,12 @@ down and right; this fixes chirality as well as orientation.
 
 The declared camera frame is deliberately projected to flyvis's 391-pixel
 sampling field, mean-filtered with a 13-pixel kernel, and sampled at receptor
-centers. Undeclared frame sizes error instead of being silently resized. The
-tests prove ordering, orientation, chirality, output parity with `BoxEye`, and
-pretrained T4/T5 direction selectivity:
+centers. The kernel is replicate-padded, not zero-padded: the outer receptors
+sit on the border of that field, and a zero pad darkens them on a uniform
+frame. Interior columns, whose window never leaves the field, still match
+`BoxEye`. Undeclared frame sizes error instead of being silently resized. The
+tests prove ordering, orientation, chirality, interior parity with `BoxEye`,
+a flat uniform frame, and pretrained T4/T5 direction selectivity:
 
 ```bash
 pytest -q tests/eyes
@@ -114,6 +117,34 @@ settling, T4/T5 direction selectivity through the eye, and 10 s of noise
 staying finite and below 20 a.u. The synthetic gratings and moving edges live
 in `fly_driver.eyes.stimuli`.
 
+### Same-size control eyes (GH-15)
+
+RQ1 compares the frozen flyvis readout with three eyes that emit the same
+5768 features (`8 × 721` T4/T5 columns):
+
+| `eye.type` | Class | Needs |
+|---|---|---|
+| `cnn` | `CnnEye` | torch (optional; base CI does not install it) |
+| `random_projection` | `RandomProjectionEye` | numpy only |
+| `shuffled` | `ShuffledConnectomeEye` | flyvis, same as `FlyvisEye` |
+
+`RandomProjectionEye` multiplies BT.601 luminance by a frozen Gaussian matrix
+(`N(0, 1/n_pixels)`, row-major). `CnnEye` is three stride-2 convolutions
+(8, 16, 16 channels), a 2×2 pool, and a linear map to 5768; `encode` and
+`encode_batch` agree, so the training loop can fine-tune it. `seed` on either
+fixes the draw and does not follow the run's global RNG; the default is 0.
+
+`ShuffledConnectomeEye` loads the same checkpoint as `FlyvisEye`, then
+rewires edges with a directed double-edge swap that keeps every neuron's
+in-degree and out-degree and the synapse strengths on each edge. The swap is
+`fly_driver.eyes.degree_shuffle.degree_matched_shuffle` and is tested without
+flyvis. `seed` fixes the rewiring (default 0). `swap_attempts` defaults to
+10 per edge.
+
+`import fly_driver.eyes` does not import torch or flyvis. Constructing
+`CnnEye` without torch raises `TorchNotInstalledError`. Constructing
+`ShuffledConnectomeEye` without flyvis raises `FlyvisNotInstalledError`.
+
 ### Live demo (webcam → eye)
 
 `scripts/flyvis_eye_live.py` is a viewer, not a training component. Its panels
@@ -171,6 +202,48 @@ when flyvis, the checkpoint, or (for the webcam) OpenCV is missing, so base CI
 does not need any of them. The hex map drawing is shared with
 `scripts/flyvis_eye_demo.py` via `fly_driver.analysis.hex_plots`.
 
+## Central complex (PyTorch, closed loop)
+
+`fly_driver.brains.central_complex.CentralComplexBrain` sits between the eye and the
+policy inside `DirectDriveAgent`. It is the live path for GH-23: one Euler step per
+frame of a leaky rate neuron, PyTorch, no flyvis import. Brian2 is named as the
+offline simulator (`fly_driver.brains.OFFLINE_SIMULATOR`) and is not imported; the
+lesion map and sim-to-biology stay offline.
+
+Wiring is synthetic until Codex cell-type names are in the repo. Three compartments
+share `neuron_count`: a compass ring (local excitation, opposite-cell inhibition), a
+sparse steering population, and descending neurons whose bounded activation is the
+policy's feature vector. Trainable parameters are the synapse strengths on that fixed
+mask, a bias, and a log time-constant. `compare_parameters()` reports that count next
+to a dense blank net of the same width (`BlankWidthNet`), which uses the same neuron
+and a sliced readout so the gap is the wiring.
+
+```python
+from fly_driver.brains.central_complex import CentralComplexBrain
+from fly_driver.drivers import DirectDriveAgent
+from fly_driver.eyes.pixel_eye import PixelEye
+
+eye = PixelEye()  # no flyvis; swap for FlyvisEye when that stack is installed
+brain = CentralComplexBrain(eye.feature_dim, neuron_count=256, output_dim=32, seed=0)
+policy = ...  # feature_dim=brain.output_dim
+driver = DirectDriveAgent(eye, policy, brain=brain)
+```
+
+`python scripts/brain_frame_time.py` times `step` across neuron counts and writes a
+CSV. The budget column is 20 ms (50 Hz). A width whose median step already exceeds
+that cannot be the live size, because the frame still has to render and run the eye.
+The default counts run from the constructor default (256) through sizes past the
+budget. The script prints `SKIP` and exits 0 when torch is absent, so base CI does
+not need it. Torch stays out of the default install; the brain tests skip without it.
+
+Degree-16 wiring is cheap. On this VM's CPU (not a Spark and not the Windows box),
+brain-only median step time was about 0.09 ms at 256 neurons, 8.6 ms at 131072, and
+19 ms at 262144, and 393216 missed the 20 ms budget. 131072 already spends a large
+share of the frame, and the eye and the renderer still have to run, so the
+constructor default stays 256. Re-time on the target box before treating any larger
+width as live. The blank net's parameter count is reported beside each point and is
+not allocated; at these widths a dense map does not fit in memory.
+
 ## flybody (MuJoCo body)
 
 Use a separate Linux environment. Upstream recommends Python 3.10; this x86_64
@@ -215,6 +288,8 @@ Assetto Corsa embeds Python 3.3.5. Upstream screen capture starts a separate
 Python 3.9+ process and requires `mss`, `pygetwindow`, and OpenCV. Upstream also
 documents a Proton/Linux path, but that is not the project's supported setup
 and was not tested for this ticket.
+
+To drive the AC car with the fly stack, see [assetto-corsa-bridge.md](assetto-corsa-bridge.md).
 
 ## Known failures and sharp edges
 

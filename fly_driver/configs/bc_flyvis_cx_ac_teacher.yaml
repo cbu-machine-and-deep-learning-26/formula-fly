@@ -1,0 +1,30 @@
+# GH-29: the 5090 lap-teacher brain copies the driving teacher's own Assetto Corsa laps, seen
+# through the matched view (docs/assetto-corsa-training.md, "Cloning the teacher"). PPO from that
+# brain stayed near 150 m a drive for 10 hours of daylight (runs/ac_day, Nov 30-Dec 1, 2026).
+# Every key maps to fly_driver.training.bc.BcConfig; unknown keys are an error.
+name: bc_ac_teacher
+output_dir: runs
+base_config: fly_driver/configs/train_flyvis_cx_ac_lap.yaml
+init_from: weights/lap_teacher_20261106/policy_best.pt
+# scripts/bc_record_teacher.py data/teacher_laps --laps 10. Not in git: data/ is local.
+# Odd laps stop and start again every 300-900 m; the last, one of those, is held out whole.
+datasets:
+  - data/teacher_laps/lap_00.npz
+  - data/teacher_laps/lap_01.npz
+  - data/teacher_laps/lap_02.npz
+  - data/teacher_laps/lap_03.npz
+  - data/teacher_laps/lap_04.npz
+  - data/teacher_laps/lap_05.npz
+  - data/teacher_laps/lap_06.npz
+  - data/teacher_laps/lap_07.npz
+  - data/teacher_laps/lap_08.npz
+  - data/teacher_laps/lap_09.npz
+holdout_laps: 1
+epochs: 30
+batch_size: 256
+learning_rate: 1.0e-4  # as in bc_flyvis_cx_ac.yaml
+max_grad_norm: 0.5
+train_brain: true
+refit_normalizer: false  # the matched view is made to look like the frames it was trained on
+device: auto
+seed: 0

@@ -26,6 +26,7 @@ flyvis is imported lazily, so ``import fly_driver.eyes`` works without it.
 
 from __future__ import annotations
 
+import importlib
 import os
 import warnings
 from collections.abc import Sequence
@@ -77,7 +78,36 @@ def _import_flyvis() -> Any:
             "with `python -m pip install -r requirements-flyvis.txt`, then run "
             "`flyvis download-pretrained`."
         ) from error
+    import datamate.directory
+
+    datamate.directory._write_h5 = _write_h5
     return flyvis
+
+
+def _write_h5(path: Path, val: object) -> None:
+    """Write ``val`` to ``path`` as an HDF5 file with one dataset, ``data``.
+
+    Replaces ``datamate.io._write_h5``, which flyvis uses to build its connectome cache.
+
+    Args:
+        path: Destination ``.h5`` file. Its parent directories are created.
+        val: Array-like data to store.
+    """
+    # ponytail: datamate <= 1.0.0 _write_h5 opens the file with mode="w", fails to read the
+    # just-truncated "data", then unlinks the path with that handle still open. Windows refuses
+    # (WinError 32). The failing first attempt never succeeds, so this is its fallback branch
+    # alone, with the handle closed. Remove when datamate fixes _write_h5.
+    import h5py
+
+    val = np.asarray(val)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if path.is_dir():
+        path.rmdir()
+    else:
+        path.unlink(missing_ok=True)
+    with h5py.File(path, libver="latest", mode="w") as file:
+        file["data"] = val
+        file.swmr_mode = True
 
 
 def resolve_checkpoint_dir(
@@ -123,8 +153,8 @@ class FlyvisEye:
             cell types is allowed.
         frame_shape: Declared camera frame shape ``(height, width, 3)``.
         device: Torch device for the network. ``None`` keeps flyvis's own choice
-            (CUDA when available). flyvis sets the process-wide torch default
-            device, so an explicit value changes that default too.
+            (CUDA when available). flyvis builds on the process-wide torch default
+            device, so construction sets that default to this device.
         frame_rate_hz: Environment frame rate; one frame is one integration step
             of ``dt = 1 / frame_rate_hz``. Must be at least 50 Hz.
         warmup_seconds: Grey stimulus duration used by :meth:`reset`.
@@ -202,9 +232,11 @@ class FlyvisEye:
 
     @staticmethod
     def _select_device(flyvis: Any, device: str | torch.device | None) -> torch.device:
-        if device is None:
-            return torch.device(flyvis.device)
-        requested = torch.device(device)
+        # flyvis samples initial parameters from tensors on torch's default device with a
+        # generator on `flyvis.network.initialization.device`, fixed at import. Both must be
+        # the eye's device or `init_network` fails with a generator device mismatch.
+        requested = torch.device(flyvis.device if device is None else device)
+        importlib.import_module("flyvis.network.initialization").device = requested
         current = torch.get_default_device()
         if requested.type != current.type or (
             requested.index is not None and requested.index != current.index
@@ -257,13 +289,11 @@ class FlyvisEye:
             (1, warmup_frames, height, width),
             self.warmup_luminance,
             dtype=torch.float32,
-            device="cpu",
+            device=self.device,
         )
         retina = self.resampler(grey)
         with torch.no_grad():
-            states = self.network.simulate(
-                retina.to(self.device), self.dt, initial_state=None, as_states=True
-            )
+            states = self.network.simulate(retina, self.dt, initial_state=None, as_states=True)
         self._state = states[-1]
 
     def encode(self, frame: Frame) -> Features:
@@ -280,7 +310,7 @@ class FlyvisEye:
             in ``readout_names`` order, each in flyvis hexagonal column order.
         """
         gray = frame_to_gray(frame, expected_shape=self.frame_shape)
-        retina = self.resampler(torch.from_numpy(gray)[None, None])
+        retina = self.resampler(torch.from_numpy(gray).to(self.device)[None, None])
         return self._step(retina)[0]
 
     def encode_sequence(self, frames: Frame, *, reset: bool = True) -> Features:
@@ -302,7 +332,7 @@ class FlyvisEye:
         if frames.shape[0] == 0:
             raise ValueError("frames must contain at least one frame")
         gray = np.stack([frame_to_gray(frame, expected_shape=self.frame_shape) for frame in frames])
-        retina = self.resampler(torch.from_numpy(gray)[None])
+        retina = self.resampler(torch.from_numpy(gray).to(self.device)[None])
         if reset:
             self.reset()
         return self._step(retina)

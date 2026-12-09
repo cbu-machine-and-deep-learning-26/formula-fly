@@ -96,15 +96,12 @@ These came out of proposal review. Treat as defaults unless explicitly changed.
 | 9 (Nov 16) | Report through methods; record video |
 | 10 (Nov 23) | Full report draft. Dec 1–14: slides, practice, final report (due Dec 14) |
 
-## 9. Current status (as of Sep 17, 2026)
+## 9. Current status (as of Nov 2, 2026)
 
-- Proposal near-final (due Sep 18).
-- Repo scaffolding, git-flow templates, and CI skeleton merged to `develop`. The issue backlog (#13–#34) covers all ten weeks.
-- **Landed on `develop`:** the hexagonal eye resampler (#13), the frozen flyvis eye as the default visual frontend (#14), and the standalone-stack documentation (#19, `docs/running-the-stacks.md`). The evaluation harness (#18) is in review.
-- **In progress:** the MuJoCo practice track (#16) — track, car, head camera, and the env the eye plugs into.
-- Assetto Corsa purchased.
-- Hardware confirmed: 4× DGX Spark cluster + a Windows machine. **Note:** this file says RTX 4090 in §7, but the Windows box in use reports an RTX 4060 Ti 16 GB — confirm which is correct before sizing any run against it.
-- Immediate working focus: the practice-track env (#16), then the **eye + brain track (E)** on top of it.
+- **Round 7 (v7a) is the current recipe.** Best 50-drive average is 1,323 m. Best single drive is about 4,475 m of the 5,887 m lap (76%). No full lap yet. Most crashes (58%) are at the braking zones after long straights: Maggotts, Vale, Brooklands, Stowe.
+- The braking-line experiments (v7b, v7c) failed and were stopped.
+- Assetto Corsa behaviour cloning is built (PRs #98, #99) and needs a closed-loop driving test.
+- Hardware: 4× DGX Spark cluster, plus two Windows lab PCs with RTX 4090s (§15).
 
 ## 10. Immediate next steps (first Claude Code sessions, in order)
 
@@ -122,7 +119,7 @@ These came out of proposal review. Treat as defaults unless explicitly changed.
 9. Implement the three control eyes with matched output dimension: small CNN, fixed random projection, and the degree-matched shuffled-connectome variant of the flyvis network.
 
 ### Phase 2 — first learning
-10. PPO (CleanRL-style or SB3) on the MuJoCo practice track with the frozen flyvis eye + small policy head. Get any completed lap. Then the same for all control eyes, 3 seeds each, on the Sparks.
+10. ~~PPO (CleanRL-style or SB3) on the MuJoCo practice track with the frozen flyvis eye + small policy head.~~ The loop is #17 (`scripts/train.py`, `fly_driver/training/train.py`; CleanRL-style PPO, no SB3/gymnasium dependency). Config = `{eye.type, brain, eye.frozen, seeds}`; per-term rewards and PPO statistics go to CSV; the eval harness runs periodically for learning curves. **Still open:** get any completed lap with the flyvis eye on the practice track, then the same for all control eyes (#15), 3 seeds each, on the Sparks. Fine-tuning the flyvis eye (`eye.frozen: false`) is refused by the loop because the optic lobe is recurrent; it needs a backprop-through-time design and is its own condition.
 11. Produce the first results table + learning curves automatically from logs.
 
 ### Phase 3 — brain (after Phase 2 works)
@@ -253,3 +250,51 @@ def calculate_discount(price: float, percent: float) -> float:
 - Black, Ruff, and mypy run as **pre-commit hooks** so violations are caught before a commit lands.
 - The same checks run in **CI** as a required status check — pre-commit hooks can be skipped locally, CI can't.
 - Code review flags naming/structure issues the tools can't catch (a misleading name, a module doing too much) — save review time for things that need human judgment.
+
+## 15. Lab PCs
+
+Training runs locally on two shared Windows PCs, `CSDS_PC_1` and `CSDS_PC_2`. Each has an RTX 4090 and about 3.6 TB free on D:. The folder is `D:\formula-fly` on both.
+
+```
+train start     # 3 seeds from weights/best/, stays in this window; Ctrl-C stops the trainers
+train status    # seeds, best window, GPU use, free disk; works from any terminal
+train stop      # stops this folder's supervisor and trainers, from any terminal
+```
+
+Run these from `D:\formula-fly`. In PowerShell, type `.\train`. `logs/lab_train.log` has every decision.
+
+Closing the `train start` window or logging off stops training.
+
+**Rules**
+- At most 3 trainers per GPU. `train start` refuses more.
+- Every run warm-starts from the best checkpoint, never from scratch.
+- Run `train status` before starting. The PCs are shared with other lab users.
+- Don't touch other users' folders or processes.
+
+**What the supervisor does**
+- Every 10 minutes it relaunches dead trainers from best, and copies any new best into `weights/best/`.
+- Every 2 hours it restarts the worst seed from best if that seed is past 150 updates and its last 50 drives average under 70% of the best window. One seed per cycle. Scores count only uniform-start drives, so `start_focus` drives (GH-103) don't move them.
+- Each launch is a new run, `runs/lab_<YYYYMMDD>_g<N>/`, so no history is overwritten.
+
+**Try an idea on top:** copy `fly_driver/configs/train_lab.yaml`, change one thing, then `train start --config <file>`. Commit configs and code on a `feature/GH-<issue>-<name>` branch with a PR to `develop`. Weights and runs stay on the PC and are not in git.
+
+**A second folder, for an idea that shouldn't share `weights/best/`:** a run scored differently, or one you might throw away, belongs in its own checkout, such as `D:\formula-fly-vale`. It gets its own `weights\best\`, `runs\`, `logs\` and supervisor state, and `train stop` there stops only its own trainers. Clone the branch, build `.venv-flyvis` in it, copy `.cache\flyvis` and `weights\best\` from `D:\formula-fly`, then run `train` from the new folder. `train start` still refuses while any `train.py` is running on the PC, from any folder, because the GPU is shared. `fly_driver/configs/train_lab_vale.yaml` (GH-103) runs this way, and `scripts/lab_compare.py <base folder> <test folder>` shows what differs and whether it helped (docs/training.md, "The Vale test").
+
+**Leave it running after you disconnect:** a process started from SSH dies when the session closes, so start training from a scheduled task. The task runs in the logged-on user's session, which gets the real GPU for rendering even while that session is disconnected (checked on `CSDS_PC_1`). A task with no desktop session is not expected to render. `scripts/lab_wait_then_train.ps1` waits for another GPU program, such as Isaac Sim, to close first. As the account that is logged on, in PowerShell:
+
+```powershell
+$run = '-NoProfile -ExecutionPolicy Bypass -File D:\formula-fly-vale\scripts\lab_wait_then_train.ps1'
+$action = New-ScheduledTaskAction -Execute powershell.exe -Argument $run
+$principal = New-ScheduledTaskPrincipal -UserId $env:USERNAME -LogonType Interactive
+$settings = New-ScheduledTaskSettingsSet -ExecutionTimeLimit 0 -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
+Register-ScheduledTask fly_vale_train -Action $action -Principal $principal -Settings $settings
+Start-ScheduledTask fly_vale_train
+```
+
+To stop it, run both of these from that folder: `Stop-ScheduledTask fly_vale_train` ends a wait that hasn't started training, and `.\train stop` stops training that has. `.\train stop` alone doesn't end a wait, so training would still start later. Logging that user off or rebooting also ends the task, and it doesn't start again by itself. Training has no end time: the supervisor keeps relaunching seeds until someone stops it.
+
+**Shared Windows logins, so commit as yourself.** When you start, run `gh auth login` and set `git config user.name` and `git config user.email` in the checkout. When you leave, run `gh auth logout`.
+
+**Move the best checkpoint between PCs:** stop training on the target PC and copy `weights/best/` across whole. It holds `policy_best.pt`, `brain_best.pt` and `best.json` (`score`, `run`, `seed`, `update`). `train start` refuses to run without all three. A new best is only recorded when it beats `best.json`'s `score`.
+
+**Known problem:** PC1 has had NVIDIA driver resets (`nvlddmkm` 153). They kill trainers, and the supervisor relaunches them.

@@ -42,6 +42,13 @@ shared import, it is that the frame this env emits is exactly the frame the eye 
         if terminated or truncated:
             break
 
+A central-complex module sits between those two calls when the grade path is
+vision+brain direct drive. ``DirectDriveAgent(..., brain=brain)`` checks the widths
+and steps the brain once per frame; the policy then reads the brain's descending
+output rather than the eye. :class:`~fly_driver.brains.central_complex.CentralComplexBrain`
+is the PyTorch module. It does not import flyvis. Neuron count is an argument, swept
+against the 20 ms frame rather than fixed.
+
 Take the shape and the rate **from the env** rather than typing the numbers again. Both are
 constructor arguments on :class:`~fly_driver.eyes.FlyvisEye`, and the failure mode if they
 drift apart is silent: the eye integrates at the wrong ``dt`` and produces plausible
@@ -80,6 +87,7 @@ determinism check. Compare the physics, or compare frames with a tolerance.
 
 from __future__ import annotations
 
+import math
 from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any, Protocol
@@ -90,7 +98,12 @@ import numpy as np
 from fly_driver.envs.car import CarConfig, CarDynamics, assemble_model_xml
 from fly_driver.envs.centerline import Centerline, Projection, off_track_fraction
 from fly_driver.envs.lap import LapTimer
+from fly_driver.envs.lap_time_reward import LapTimeReward
+from fly_driver.envs.penalty import OffTrackPenalty, PenaltyWeights
 from fly_driver.envs.scene import SceneConfig
+from fly_driver.envs.segments import SegmentTimer, SegmentTiming, find_segments
+from fly_driver.envs.start_focus import StartFocus, draw_start
+from fly_driver.envs.surface import SurfaceGrip
 from fly_driver.interface import (
     FRAME_RATE_HZ,
     FRAME_SHAPE,
@@ -162,6 +175,21 @@ class ProgressReward:
         return float(sum(terms.values())), terms
 
 
+def _build_reward(spec: Mapping[str, Any]) -> RewardFunction:
+    """A reward from its config mapping, e.g. ``{"type": "lap_time", "target_lap_time_s": 90}``.
+
+    Raises:
+        ValueError: If ``type`` is missing or unknown.
+    """
+    params = dict(spec)
+    kind = params.pop("type", None)
+    if kind == "progress":
+        return ProgressReward(**params)
+    if kind == "lap_time":
+        return LapTimeReward(**params)
+    raise ValueError(f"unknown reward type {kind!r}; choose 'progress' or 'lap_time'")
+
+
 class PracticeTrack:
     """Silverstone, one car, one head camera, stepped at the optic lobe's frame rate.
 
@@ -171,19 +199,59 @@ class PracticeTrack:
             :class:`~fly_driver.envs.scene.SceneConfig`, which starts the car
             ``grid_offset_m`` behind the line so the first lap is timed from a real
             crossing rather than from wherever the simulator booted.
-        seed: Default seed, overridable per episode by :meth:`reset`. Nothing in the env is
-            stochastic yet; the generator exists so that when episode randomisation arrives
-            it has one place to come from, and so that the seed-determinism check
-            `AGENTS.md` §11 asks for can be written now instead of retrofitted.
+        seed: Default seed, overridable per episode by :meth:`reset`. The only things drawn
+            from it are the ``random_start`` position and ``start_focus``'s choice, so a given
+            reset seed always gives the same episode.
         max_steps: Truncate the episode after this many steps. ``None`` runs forever, which
             is what a hand-driven session or a lap-time measurement wants.
         frame_shape: ``(height, width, 3)``. Must fit inside the scene's offscreen buffer.
         frame_rate_hz: Environment steps per second of simulated time. One step advances
             the physics by exactly ``1 / frame_rate_hz`` and produces exactly one frame.
-        track_limit: Fraction of the car's width past the kerb that ends the episode.
-            ``0`` turns the rule off and lets the car drive across the infield.
+        track_limit: Fraction of the car's width past the kerb that counts as leaving
+            the circuit, for termination when ``terminate_off_track`` is on. ``0`` turns
+            the rule off entirely and lets the car drive across the infield.
+        terminate_off_track: End the episode on leaving the circuit. **On by default**,
+            because GH-17's training, GH-18's evaluation harness and GH-58's viewer all rely
+            on it: their configs pass ``track_limit`` expecting the episode to end. Off, the
+            car can sit in the grass until ``max_steps`` while :class:`ProgressReward`'s
+            off-track term is charged every step -- measured, a flat-throttle episode went
+            from +19 to -35,548. The time penalty is published in ``info`` either way; turn
+            this off only alongside a reward built for it. ``scripts/drive.py`` runs its own
+            loop and never used it.
+        penalty_weights: What an excursion costs in seconds. Defaults to
+            :data:`~fly_driver.envs.penalty.DEFAULT_PENALTY_WEIGHTS`.
         camera: Name of the MJCF camera to render from.
-        reward: Scores each step. Defaults to :class:`ProgressReward`.
+        reward: Scores each step. Defaults to :class:`ProgressReward`. A mapping builds one
+            from config: ``{"type": "lap_time", **kwargs}`` gives a
+            :class:`~fly_driver.envs.lap_time_reward.LapTimeReward`, and
+            ``{"type": "progress", **kwargs}`` a :class:`ProgressReward`.
+        random_start: Start each episode at a uniformly random arclength round the lap,
+            on the centreline, facing along the track, at rest. Off, every episode starts
+            on the grid. Training turns it on so corners appear from the first update;
+            evaluation leaves it off so lap times stay comparable. Nothing downstream
+            assumes the grid: the lap timer waits for the first crossing of the line
+            (the out lap), segments re-anchor at the start, and progress is a per-step
+            delta that is safe across the seam.
+        start_focus: Start a share of the ``random_start`` episodes inside zones of the
+            track, as a :class:`~fly_driver.envs.start_focus.StartFocus` or a mapping of its
+            fields. ``None``, the default, leaves every start uniform. Needs ``random_start``.
+            ``info["start_focused"]`` says which kind the episode's start was.
+        stall_speed_mps: End the episode once the car has been slower than this for more
+            than ``stall_seconds``, and report ``info["stalled"]``. ``None``, the default,
+            never stalls. The clock runs from the first step, so a car that never pulls away
+            stalls too: in round 4 a car that never passed the threshold parked for the
+            whole episode. A start is at rest, so this also sets how fast the car must get
+            going.
+        stall_seconds: How long below ``stall_speed_mps`` counts as a stall.
+        braking_line_fade_steps: Fade the scene's braking line in over this many training
+            steps: its opacity ramps linearly from 0, where the road shows through
+            and frames match a scene without the line, to 1. The trainer reports progress
+            through :meth:`set_training_steps`, on the training env and on every evaluation
+            env, so an evaluation sees the fade training has reached. 0 shows the line at
+            once. A warm-started eye that never saw the line stalled on it (v7b).
+        mirror: Drive Silverstone flipped left to right: every corner turns the other way.
+            A policy that memorised the circuit fails here; one that steers from what it
+            sees should not. Arclengths are unchanged, so corner zones still apply.
 
     Raises:
         ValueError: If any argument is out of range, if the frame does not fit the
@@ -201,8 +269,16 @@ class PracticeTrack:
         frame_shape: tuple[int, int, int] = FRAME_SHAPE,
         frame_rate_hz: float = FRAME_RATE_HZ,
         track_limit: float = DEFAULT_TRACK_LIMIT,
+        terminate_off_track: bool = True,
+        penalty_weights: PenaltyWeights | None = None,
         camera: str = DEFAULT_CAMERA,
-        reward: RewardFunction | None = None,
+        reward: RewardFunction | Mapping[str, Any] | None = None,
+        random_start: bool = False,
+        start_focus: StartFocus | Mapping[str, float] | None = None,
+        stall_speed_mps: float | None = None,
+        stall_seconds: float = 2.5,
+        braking_line_fade_steps: int = 0,
+        mirror: bool = False,
     ) -> None:
         shape = tuple(int(value) for value in frame_shape)
         if len(shape) != 3 or shape[2] != 3:
@@ -215,15 +291,33 @@ class PracticeTrack:
             raise ValueError(f"track_limit must be in [0, 1], got {track_limit}")
         if max_steps is not None and max_steps <= 0:
             raise ValueError(f"max_steps must be positive or None, got {max_steps}")
+        if stall_speed_mps is not None and stall_speed_mps <= 0:
+            raise ValueError(f"stall_speed_mps must be positive or None, got {stall_speed_mps}")
+        if stall_seconds <= 0:
+            raise ValueError(f"stall_seconds must be positive, got {stall_seconds}")
+        if start_focus is not None and not random_start:
+            raise ValueError("start_focus needs random_start: it reshapes the random starts")
 
         self.car = car or CarConfig()
         self.scene = scene or SceneConfig()
+        if isinstance(reward, Mapping):
+            reward = _build_reward(reward)
         self.reward = reward or ProgressReward()
+        self._stall_speed_mps = stall_speed_mps
+        self._stall_seconds = float(stall_seconds)
+        self._slow_steps = 0
         self._frame_shape: tuple[int, int, int] = (shape[0], shape[1], 3)
         self._frame_rate_hz = float(frame_rate_hz)
         self._track_limit = float(track_limit)
+        self._terminate_off_track = bool(terminate_off_track)
+        self._penalty = OffTrackPenalty(penalty_weights or PenaltyWeights())
         self._max_steps = max_steps
         self._camera = camera
+        self.random_start = bool(random_start)
+        if isinstance(start_focus, Mapping):
+            start_focus = StartFocus(**start_focus)
+        self.start_focus = start_focus
+        self._start_focused = False
         self.seed = int(seed)
         self.rng = np.random.default_rng(self.seed)
 
@@ -236,20 +330,45 @@ class PracticeTrack:
                 "SceneConfig.offscreen_width/height"
             )
 
-        self.centerline = Centerline.load()
+        self.centerline = Centerline.load().mirrored() if mirror else Centerline.load()
+        if self.start_focus is not None:
+            furthest_m = max(to_m for _, to_m in self.start_focus.zones)
+            if furthest_m > self.centerline.length:
+                raise ValueError(
+                    f"a start_focus zone ends at {furthest_m}, past the end of the "
+                    f"{self.centerline.length:.0f} m lap"
+                )
         self._model = mujoco.MjModel.from_xml_string(
             assemble_model_xml(self.centerline, self.scene, self.car)
         )
         self._data = mujoco.MjData(self._model)
+        if braking_line_fade_steps < 0:
+            raise ValueError(
+                f"braking_line_fade_steps must be non-negative, got {braking_line_fade_steps}"
+            )
+        self._fade_steps = int(braking_line_fade_steps)
+        self._band_material = mujoco.mj_name2id(
+            self._model, mujoco.mjtObj.mjOBJ_MATERIAL, "band_brake"
+        )
+        self.set_training_steps(0)
 
         # Everything that moves the car goes through CarDynamics, because aerodynamics are
         # not in the MJCF -- MuJoCo knows nothing about wings -- and writing data.ctrl here
         # would give the fly a car with no downforce while the hand-driven one had some.
-        self._dynamics = CarDynamics(self._model, self.car)
+        self._surface = SurfaceGrip(
+            self._model,
+            self.centerline,
+            car=self.car,
+            kerb_width_m=self.scene.kerb_width_m,
+            grass_friction_scale=self.scene.grass_friction_scale,
+        )
+        self._dynamics = CarDynamics(self._model, self.car, surface=self._surface)
 
         self._body = mujoco.mj_name2id(self._model, mujoco.mjtObj.mjOBJ_BODY, "car")
         if self._body < 0:  # pragma: no cover - assemble_model_xml always adds it
             raise ValueError("model has no body named 'car'")
+        root = mujoco.mj_name2id(self._model, mujoco.mjtObj.mjOBJ_JOINT, "car_root")
+        self._root_qpos = int(self._model.jnt_qposadr[root])
         if mujoco.mj_name2id(self._model, mujoco.mjtObj.mjOBJ_CAMERA, camera) < 0:
             raise ValueError(f"model has no camera named {camera!r}")
 
@@ -267,11 +386,16 @@ class PracticeTrack:
             )
 
         self._lap = LapTimer(self.centerline)
+        self._segments = SegmentTimer(find_segments(self.centerline))
         self._renderer: mujoco.Renderer | None = None
+        self._rgb_buffer: np.ndarray | None = None
+        self._eye_camera: mujoco.MjvCamera | None = None
         self._closed = False
         self._done = True
         self._steps = 0
         self._previous_s = 0.0
+        self._odometer_m = 0.0
+        self._corner_paid_at: dict[int, float] = {}
         self._frame: Frame | None = None
 
     # -- read-only view of the world -------------------------------------------------
@@ -331,12 +455,28 @@ class PracticeTrack:
         """Lap detection, shared with the hand-driving tool's semantics."""
         return self._lap
 
+    @property
+    def segment_timer(self) -> SegmentTimer:
+        """Which segment of the circuit the car is in, and how long it has been there."""
+        return self._segments
+
+    @property
+    def surface(self) -> SurfaceGrip:
+        """Per-wheel grip, which is lower off the circuit than on it."""
+        return self._surface
+
+    @property
+    def penalty(self) -> OffTrackPenalty:
+        """Seconds owed for leaving the circuit this lap, including any excursion in
+        progress."""
+        return self._penalty
+
     # -- the loop ---------------------------------------------------------------------
 
     def reset(
         self, *, seed: int | None = None, options: dict[str, Any] | None = None
     ) -> tuple[Frame, dict[str, Any]]:
-        """Put the car back on the grid and return the first frame and info.
+        """Put the car on the grid, or at a random start; return the first frame and info.
 
         Whatever drives this env must reset at the same moment -- in particular a
         :class:`~fly_driver.eyes.FlyvisEye` keeps its network state between frames and needs
@@ -354,14 +494,24 @@ class PracticeTrack:
 
         # qpos0 holds the grid pose baked into the MJCF by assemble_model_xml.
         mujoco.mj_resetData(self._model, self._data)
+        if self.random_start:
+            start_m, self._start_focused = draw_start(
+                self.rng, self.centerline.length, self.start_focus
+            )
+            self._place_car(start_m)
         mujoco.mj_forward(self._model, self._data)
         self._dynamics.reset()
+        self._surface.reset()
         self._steps = 0
+        self._slow_steps = 0
         self._done = False
 
         projection = self._project()
         self._previous_s = projection.arclength
         self._lap.reset(projection.arclength, float(self._data.time))
+        self._segments.reset(projection.arclength, float(self._data.time))
+        self._penalty.reset()
+        self._reset_corners()
 
         self._frame = self._render()
         info = self._info(
@@ -428,8 +578,31 @@ class PracticeTrack:
             car_width_m=self.car.overall_width_m,
             kerb_width_m=self.scene.kerb_width_m,
         )
-        completed = self._lap.update(projection.arclength, float(self._data.time))
-        terminated = self._track_limit > 0.0 and beyond > self._track_limit
+        # The penalty is charged against the depth measured this step, before the lap
+        # timer gets a chance to close the lap -- a car that is off the circuit as it
+        # crosses the line has still been off the circuit.
+        self._penalty.update(beyond, self.dt)
+        is_off = beyond > self._penalty.weights.minimum_depth
+
+        now = float(self._data.time)
+        segment = self._segments.update(projection.arclength, now, off_track=is_off)
+        corner_complete = self._corner_complete(segment, progress_m)
+        completed = self._lap.update(projection.arclength, now, on_track=not is_off)
+
+        lap_penalty: float | None = None
+        if completed is not None:
+            lap_penalty = self._penalty.finish_lap()
+            self._penalty.reset()
+
+        crashed = (
+            self._terminate_off_track and self._track_limit > 0.0 and beyond > self._track_limit
+        )
+        stalled = False
+        if self._stall_speed_mps is not None:
+            slow = self._dynamics.speed_mps(self._data) < self._stall_speed_mps
+            self._slow_steps = self._slow_steps + 1 if slow else 0
+            stalled = self._slow_steps * self.dt > self._stall_seconds
+        terminated = crashed or stalled
 
         info = self._info(
             projection=projection,
@@ -439,7 +612,12 @@ class PracticeTrack:
             diverged=False,
             terms={},
             lap_time=completed,
+            lap_penalty_s=lap_penalty,
+            segment=segment,
+            crashed=crashed,
+            stalled=stalled,
         )
+        info["corner_complete"] = corner_complete
         reward, terms = self.reward(info, self.dt)
         info["reward_terms"] = terms
 
@@ -462,6 +640,8 @@ class PracticeTrack:
         if self._renderer is not None:
             self._renderer.close()
             self._renderer = None
+        self._rgb_buffer = None
+        self._eye_camera = None
         self._closed = True
 
     def __enter__(self) -> PracticeTrack:
@@ -476,24 +656,100 @@ class PracticeTrack:
         if self._closed:
             raise RuntimeError("this PracticeTrack is closed; build a new one")
 
+    def _place_car(self, arclength: float) -> None:
+        """Move the car's free joint to the centreline at ``arclength``, facing along it.
+
+        Only x, y and yaw change. Height, wheels and suspension keep the grid's qpos0, and
+        velocities are already zero from ``mj_resetData``, so this is the grid start moved.
+        """
+        (x, y), yaw = self.centerline.pose_at(arclength)
+        qpos = self._data.qpos[self._root_qpos : self._root_qpos + 7]
+        qpos[0], qpos[1] = x, y
+        qpos[3:7] = (np.cos(yaw / 2.0), 0.0, 0.0, np.sin(yaw / 2.0))
+
+    @property
+    def braking_line_fade(self) -> float | None:
+        """The braking line's opacity, 0 to 1, or ``None`` when the scene has no line."""
+        if not self.scene.braking_line:
+            return None
+        return float(self._model.mat_rgba[self._band_material, 3])
+
+    def set_training_steps(self, steps: int) -> None:
+        """Fade the braking line to where ``steps`` of training have brought it."""
+        fade = 1.0 if self._fade_steps == 0 else min(1.0, max(0, steps) / self._fade_steps)
+        self._model.mat_rgba[self._band_material, 3] = fade
+
+    def _reset_corners(self) -> None:
+        """Zero the odometer. A corner the car starts inside was not driven whole, so it
+        pays only once the car comes round to it again."""
+        self._odometer_m = 0.0
+        current = self._segments.current
+        self._corner_paid_at = {current.index: 0.0} if current and current.is_corner else {}
+
+    def _corner_complete(self, segment: SegmentTiming | None, progress_m: float) -> bool:
+        """Whether this step finished driving a corner, for the reward's corner bonus.
+
+        The segment timer already counts only forward entry into the next segment. On top
+        of that a corner pays once per lap of net forward progress: the odometer must have
+        run over half a lap since it last paid, so rocking back and forth over a corner's
+        exit, or reversing round and driving it again, pays nothing more.
+        """
+        self._odometer_m += progress_m
+        if segment is None or not segment.segment.is_corner:
+            return False
+        index = segment.segment.index
+        paid_at = self._corner_paid_at.get(index)
+        if paid_at is not None and self._odometer_m - paid_at < 0.5 * self.centerline.length:
+            return False
+        self._corner_paid_at[index] = self._odometer_m
+        return True
+
+    def _heading_error(self, projection: Projection) -> float:
+        """The car's yaw minus the centreline's at ``projection``, wrapped to ``[-pi, pi)``."""
+        w, x, y, z = (float(value) for value in self._data.xquat[self._body])
+        car_yaw = math.atan2(2.0 * (w * z + x * y), 1.0 - 2.0 * (y * y + z * z))
+        _, track_yaw = self.centerline.pose_at(projection.arclength)
+        return (car_yaw - float(track_yaw) + math.pi) % (2.0 * math.pi) - math.pi
+
     def _project(self) -> Projection:
         position = self._data.xpos[self._body]
         return self.centerline.project(float(position[0]), float(position[1]))
 
-    def _render(self) -> Frame:
-        """One camera image, checked against the contract on the way out.
+    def _ensure_renderer(self) -> mujoco.Renderer:
+        """Build the offscreen renderer on first use.
 
-        Built on first use rather than in ``__init__`` so that a headless machine can still
-        construct the env, export the model and run every non-rendering test.
+        Deferred so a headless machine can still construct the env, export the model and
+        run every non-rendering test. ``mujoco.Renderer`` / ``MjrContext`` allocate the
+        *model's* offscreen FBO (``visual/global offwidth``), not the 96×96 viewport, and
+        they draw a 2048² shadow map when ``mjRND_SHADOW`` is on. That is a full extra
+        pass over every geom, which is why Mac ``env.step`` was ~12 ms for a camera the
+        eye reads at 96×96. Size the FBO to this camera and skip shadows here; the GLFW
+        viewer has its own context and still uses the MJCF light.
         """
         if self._renderer is None:
             height, width, _ = self._frame_shape
+            self._model.vis.global_.offwidth = width
+            self._model.vis.global_.offheight = height
             self._renderer = mujoco.Renderer(self._model, height, width)
-        self._renderer.update_scene(self._data, camera=self._camera)
-        # Copied so the caller owns the array: the renderer is free to reuse its buffer,
-        # and a policy comparing this frame with the last one would silently compare a
-        # frame with itself.
-        frame = np.array(self._renderer.render(), dtype=np.uint8, copy=True)
+            self._renderer.scene.flags[mujoco.mjtRndFlag.mjRND_SHADOW] = False
+            self._rgb_buffer = np.empty((height, width, 3), dtype=np.uint8)
+            camera_id = mujoco.mj_name2id(self._model, mujoco.mjtObj.mjOBJ_CAMERA, self._camera)
+            eye_camera = mujoco.MjvCamera()
+            eye_camera.type = mujoco.mjtCamera.mjCAMERA_FIXED
+            eye_camera.fixedcamid = camera_id
+            self._eye_camera = eye_camera
+        return self._renderer
+
+    def _render(self) -> Frame:
+        """One camera image, checked against the contract on the way out."""
+        renderer = self._ensure_renderer()
+        assert self._eye_camera is not None and self._rgb_buffer is not None
+        renderer.update_scene(self._data, camera=self._eye_camera)
+        # ``out=`` is the live buffer; copy so the caller owns the array. The renderer
+        # (and the next step) reuse that buffer, and a policy comparing this frame with
+        # the last one would otherwise compare a frame with itself.
+        renderer.render(out=self._rgb_buffer)
+        frame = self._rgb_buffer.copy()
         # No silent resize: a frame that quietly changed size would land on the hex
         # resampler's fixed 721-column lattice and corrupt the retinal geometry rather
         # than merely look wrong.
@@ -509,6 +765,10 @@ class PracticeTrack:
         diverged: bool,
         terms: dict[str, float],
         lap_time: float | None = None,
+        lap_penalty_s: float | None = None,
+        segment: SegmentTiming | None = None,
+        crashed: bool = False,
+        stalled: bool = False,
     ) -> dict[str, Any]:
         """Raw signals, plus the two keys the evaluation harness reads by name.
 
@@ -518,7 +778,17 @@ class PracticeTrack:
         substitutes ``steps / frame_rate_hz`` when it is ``None``, so putting a running
         clock here would fabricate lap times that look entirely reasonable. The running
         clock is ``lap_elapsed_s``.
+
+        ``lap_time`` is the **real** lap time: the stopwatch plus whatever the lap earned
+        by going off the circuit. That is what Payton asked for -- "at the end of the lap
+        add it to the lap time and thats the real lap time" -- and it means a lap that cut
+        a corner cannot out-rank a clean one in the harness either. ``lap_time_raw`` keeps
+        the stopwatch figure for anyone who wants to see the two apart.
         """
+        raw_lap_time = lap_time
+        penalty = 0.0 if lap_penalty_s is None else float(lap_penalty_s)
+        if lap_time is not None:
+            lap_time = lap_time + penalty
         return {
             # the evaluation harness's contract
             "lap_complete": lap_complete,
@@ -529,7 +799,13 @@ class PracticeTrack:
             "progress_m": float(progress_m),
             "speed_mps": 0.0 if diverged else self._dynamics.speed_mps(self._data),
             "lateral_m": 0.0 if projection is None else projection.lateral,
+            # The car's heading minus the centreline's, wrapped to [-pi, pi); positive points
+            # left of the direction of travel, like lateral_m. Training-only teachers read it.
+            "heading_error_rad": 0.0 if projection is None else self._heading_error(projection),
             "off_track_fraction": float(beyond),
+            "crashed": crashed,  # this step ended the episode at the track limit
+            "stalled": stalled,  # this step ended the episode for being too slow too long
+            "start_focused": self._start_focused,  # this episode's start was from start_focus
             # telemetry
             "steps": self._steps,
             "sim_time": float(self._data.time),
@@ -541,4 +817,18 @@ class PracticeTrack:
             "lap_count": self._lap.completed,
             "on_out_lap": not self._lap.timing,
             "diverged": diverged,
+            # going off the circuit, in seconds rather than in a restart
+            "lap_time_raw": raw_lap_time,
+            "lap_penalty_s": lap_penalty_s,
+            "penalty_s": self._penalty.total_seconds,
+            "excursions": self._penalty.excursions,
+            # segment timing. The completed segment's *delta* is deliberately not here:
+            # it needs the record book, and the env does not touch the filesystem. The
+            # caller that owns the document works it out (see scripts/drive.py).
+            "segment": None if self._segments.current is None else self._segments.current.name,
+            "segment_elapsed_s": self._segments.elapsed(float(self._data.time)),
+            "segment_dirty": self._segments.went_off_track,
+            "segment_complete": None if segment is None else segment.segment.name,
+            "segment_time": None if segment is None else segment.seconds,
+            "segment_clean": None if segment is None else segment.is_clean,
         }

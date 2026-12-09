@@ -32,6 +32,11 @@ dev = [
     "pyyaml>=6.0",
     "imageio>=2.34",
 ]
+# The reward coach (scripts/reward_coach.py, docs/reward-coach.md): Claude reviews a run.
+coach = [
+    "anthropic>=2.5",
+    "pyyaml>=6.0",
+]
 
 # There is deliberately no `flyvis` extra here, and torch does not belong in this file.
 # The optic lobe installs into its own virtualenv from `requirements-flyvis.txt` --
@@ -46,7 +51,7 @@ include = ["fly_driver*"]
 # The vendored Silverstone centerline ships with the package; without this the CSV is missing
 # from any non-editable install and the env fails at import time rather than at build time.
 [tool.setuptools.package-data]
-"fly_driver.envs" = ["data/*.csv", "data/*.md", "data/LICENSE*"]
+"fly_driver.envs" = ["data/*.csv", "data/*.npz", "data/*.md", "data/LICENSE*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
@@ -59,6 +64,7 @@ markers = [
 [tool.ruff]
 line-length = 100
 target-version = "py310"
+extend-exclude = ["lab_logs"]  # scripts kept as they ran on the lab: a record, not part of the package
 
 [tool.ruff.format]
 # ruff 0.16 formats Python code blocks inside Markdown; older ruff does not. Leaving it on

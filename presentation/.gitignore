@@ -1,0 +1,7 @@
+# The repo ignores build/ and *.mp4; the deck needs its build scripts and clips.
+!build/
+!media/**/*.mp4
+# Recorded voices and the rendered video stay local (the video is over GitHub's 100 MB limit).
+takes/
+Formula-Fly-presentation.mp4
+__pycache__/

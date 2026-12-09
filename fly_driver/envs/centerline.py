@@ -197,6 +197,19 @@ class Centerline:
             )
         return cls(points=raw[:, :2], half_width_right=raw[:, 2], half_width_left=raw[:, 3])
 
+    @classmethod
+    def from_borders(cls, path: Path | str) -> Centerline:
+        """The line midway between the two edges in an AssettoCorsaGym track CSV.
+
+        The file has one header row naming ``left_border_x``, ``left_border_y``,
+        ``right_border_x`` and ``right_border_y``, in driving order.
+        """
+        raw = np.genfromtxt(path, delimiter=",", names=True, dtype=_GEOM_DTYPE)
+        left = np.column_stack([raw["left_border_x"], raw["left_border_y"]])
+        right = np.column_stack([raw["right_border_x"], raw["right_border_y"]])
+        half_width = np.linalg.norm(left - right, axis=1) / 2.0
+        return cls((left + right) / 2.0, half_width, half_width)
+
     @property
     def points(self) -> npt.NDArray[np.float64]:
         """``(N + 1, 2)`` closed polyline; the last point repeats the first."""
@@ -331,6 +344,20 @@ class Centerline:
         elif delta < -half:
             delta += self.length
         return delta
+
+    def mirrored(self) -> Centerline:
+        """Return the circuit flipped left to right (x -> -x), driven in the same order.
+
+        Every left corner becomes a right corner of the same radius at the same arclength,
+        so corner names, start zones and the lap length all still line up. Mirroring swaps
+        which side of the direction of travel each half-width is on.
+        """
+        points = self._points[:-1] * np.array([-1.0, 1.0])
+        return Centerline(
+            points=points,
+            half_width_right=self._half_width_left[:-1],
+            half_width_left=self._half_width_right[:-1],
+        )
 
     def resample(self, spacing_m: float) -> Centerline:
         """Return a copy resampled to roughly uniform ``spacing_m`` spacing.

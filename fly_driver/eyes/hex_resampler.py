@@ -8,6 +8,14 @@ slowest, exactly like :func:`flyvis.utils.hex_utils.get_hex_coords`.
 
 This implementation reproduces ``flyvis.datasets.rendering.BoxEye`` without
 importing flyvis, so geometry tests can run in the base project environment.
+One deliberate difference: the mean filter is padded by replicating the edge
+pixels, not with zeros. The receptor lattice is scaled so the outer centers
+sit on the border of the 391 px field, and a zero pad lets that 13 px window
+average in black. A uniform grey frame then grows a dark rim. That rim is not
+in the image, and a policy will learn it. Replicate padding keeps the frame
+flat across all 721 columns. Columns whose window never leaves the field
+still match ``BoxEye``. Upscaling past 391 px would also hide the rim, but it
+would move every receptor's sample point, not just the border.
 """
 
 from __future__ import annotations
@@ -106,16 +114,23 @@ def hex_receptor_centers(
     row_offsets = kernel_size * (u_coordinates + v_coordinates / 2)
     column_offsets = kernel_size * v_coordinates
     centers = np.stack((row_offsets, column_offsets), axis=-1)
-    return torch.as_tensor(centers, dtype=torch.long)
+    return torch.as_tensor(centers, dtype=torch.long, device="cpu")
 
 
 class HexResampler:
     """Reproduce flyvis ``BoxEye`` mean filtering and hexagonal sampling.
 
+    The box filter uses replicate padding. See the module docstring for why
+    that replaces ``BoxEye``'s zero pad.
+
     Args:
         extent: Hexagonal lattice radius in receptors.
         kernel_size: Mean-filter size and receptor spacing in pixels.
         expected_frame_shape: Declared camera frame shape. Other sizes error.
+
+    The resampler holds its constants on the CPU and computes on whatever device
+    its input is on, so it works whatever torch's default device is (``import
+    flyvis`` makes that CUDA on a GPU machine).
     """
 
     def __init__(
@@ -141,7 +156,7 @@ class HexResampler:
             int(np.ceil(padding)),
             int(np.floor(padding)),
         )
-        self._kernel = torch.ones(1, 1, kernel_size, kernel_size)
+        self._kernel = torch.ones(1, 1, kernel_size, kernel_size, device="cpu")
 
     def __call__(self, gray_sequence: torch.Tensor) -> torch.Tensor:
         """Resample grayscale frames onto the hexagonal retina.
@@ -179,7 +194,8 @@ class HexResampler:
         if gray_sequence.min() < 0 or gray_sequence.max() > 1:
             raise ValueError("gray_sequence values must be in [0, 1]")
 
-        if (self.min_frame_size > torch.tensor([height, width])).any():
+        device = gray_sequence.device
+        if (self.min_frame_size > torch.tensor([height, width], device="cpu")).any():
             # This fixed 96-to-391 camera-to-retina projection is deliberate.
             # Only undeclared input sizes are rejected above.
             target = [int(size) for size in self.min_frame_size.tolist()]
@@ -192,7 +208,9 @@ class HexResampler:
             ).reshape(batch_size, frame_count, *target)
             height, width = gray_sequence.shape[2:]
 
-        padded = F.pad(gray_sequence, self._padding)
+        # Replicate, not zeros: outer receptors sit on the field border, and a
+        # zero pad darkens that ring on a flat frame.
+        padded = F.pad(gray_sequence, self._padding, mode="replicate")
         kernel = self._kernel.to(padded)
         filtered = torch.cat(
             [F.conv2d(sample.unsqueeze(1), kernel) for sample in torch.unbind(padded, dim=0)],
@@ -201,11 +219,13 @@ class HexResampler:
         filtered = filtered / self.kernel_size**2
         filtered = filtered.reshape(batch_size, frame_count, height, width)
 
-        centers = self.receptor_centers + torch.tensor([height // 2, width // 2])
+        centers = (
+            self.receptor_centers + torch.tensor([height // 2, width // 2], device="cpu")
+        ).to(device)
         sampled = filtered[:, :, centers[:, 0], centers[:, 1]]
         return sampled.view(batch_size, frame_count, 1, self.hexals)
 
     def frame(self, frame: Frame) -> torch.Tensor:
-        """Convert one RGB camera frame to ``(1, 1, 1, hexals)``."""
+        """Convert one RGB camera frame to ``(1, 1, 1, hexals)``, on the CPU."""
         gray = torch.from_numpy(frame_to_gray(frame, expected_shape=self.expected_frame_shape))
         return self(gray[None, None])

@@ -30,10 +30,16 @@ env/
 # Experiment outputs
 outputs/
 runs/
+logs/
 wandb/
 checkpoints/
+# FLYVIS_ROOT_DIR, set by train.cmd.
+.cache/
+# Warm-start weights (init_from:), copied in by hand between rounds.
+weights/
 *.mp4
 *.npz
+!fly_driver/envs/data/*.npz
 !tests/data/**
 
 # Secrets and local env
@@ -45,6 +51,8 @@ wandb_api_key
 
 # Jupyter
 .ipynb_checkpoints/
+# Warm-start weights (init_from:), copied in by hand between rounds.
+weights/
 
 # MuJoCo writes this wherever it is run from; it is a warning log, not source.
 MUJOCO_LOG.TXT

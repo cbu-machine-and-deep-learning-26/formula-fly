@@ -43,6 +43,9 @@ or an object with `to_array()`) and an optional `reset(seed=...)`, and an
 - **Lap time**: taken from `info["lap_time"]` when the env reports it on
   `info["lap_complete"]`, otherwise `steps / frame_rate_hz`. Every real env
   wrapper should set both keys.
+- **Progress**: the sum of `info["progress_m"]` over the episode (metres along
+  the centreline, net of reversing), `None` when the env does not report it.
+  The per-condition mean is `mean_progress_m`.
 - **Robustness**: per perturbation, `return_ratio_to_clean` (mean return over
   the clean mean; `None` if the clean mean is zero) plus lap completion rate.
   Built-in perturbations: `observation_noise(std)`, `brightness(scale)`,
@@ -50,6 +53,9 @@ or an object with `to_array()`) and an optional `reset(seed=...)`, and an
 - **Sample efficiency**: set `env_steps` on each periodic evaluation during
   training, then `fly_driver.analysis.learning_curve(reports)` and
   `steps_to_threshold(env_steps, values, threshold)` give steps-to-threshold.
+  The training loop does this for you: `eval.every_updates` in a training config
+  runs this protocol on the current policy and writes it under
+  `runs/<name>/seed_<k>/eval/step_<n>/` (see [`training.md`](training.md)).
 - Actions are validated (shape `(3,)`, finite) and never clipped by the
   harness; range checks belong to the env (`DummyTrackEnv` raises).
 
@@ -72,7 +78,7 @@ Unknown keys are rejected.
 
 `episodes.csv` has one row per episode per condition (`condition, episode,
 seed, steps, total_return, lap_complete, lap_time_s, terminated, truncated,
-video_path`). `summary.json` holds the config, per-condition aggregates, the
+video_path, progress_m`). `summary.json` holds the config, per-condition aggregates, the
 actions digest, and which video backend (if any) was used.
 
 ## Video
